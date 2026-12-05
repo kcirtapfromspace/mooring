@@ -917,9 +917,7 @@ pub unsafe extern "C" fn ml_session_generate_identity(
         if private_out.is_null() || public_out.is_null() || psk_out.is_null() {
             return Err(Error::Invalid);
         }
-        let pair = transport::builder()?
-            .generate_keypair()
-            .map_err(|_| Error::Internal)?;
+        let pair = transport::generate_keypair()?;
         let private = Zeroizing::new(pair.private);
         let mut psk = Zeroizing::new([0_u8; 32]);
         getrandom::fill(&mut *psk).map_err(|_| Error::Internal)?;
@@ -1317,6 +1315,7 @@ pub extern "C" fn ml_session_error_string(status: i32) -> *const c_char {
         -11 => c"The other Mac stopped responding",
         -12 => c"Mooring could not read or save paired Macs",
         -13 => c"The other Mac answered, but Mooring isn't sharing there",
+        -14 => c"Post-quantum key exchange did not complete. Check the connection and update Mooring on both Macs.",
         _ => c"Internal session error",
     }
     .as_ptr()

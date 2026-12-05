@@ -20,8 +20,24 @@ Control another Mac or Linux desktop from your Mac. Free and open source. Apple 
 | Ubuntu/X11 and Jetson through x11vnc | Source build 51 |
 | Rust/Iroh Internet Links: direct QUIC or HTTPS relay | Source build 51; experimental |
 | Owned SSH session for concurrent Linux channels | Source build 51; advanced workflow |
+| Required hybrid post-quantum key exchange | Current source build |
 
 The signed download remains preview 45. The next Mac release awaits signing and notarization.
+
+## Post-quantum connections
+
+Current source builds require a hybrid ML-KEM-768 and X25519 key exchange for
+desktop connections. Install the updated build on both Macs, including Macs
+already paired. Saved pairings work after the upgrade. Pairing, reconnects,
+and Internet Links enforce the same requirement.
+
+For Linux desktops, the Mac's `/usr/bin/ssh` and the Linux SSH server must
+support `mlkem768x25519-sha256` (OpenSSH 9.9 or later). Internet Links
+also requires an updated helper on Linux and, when used, a TLS 1.3 relay
+supporting `X25519MLKEM768`. A peer without the required exchange cannot
+open a session. This change protects session keys. Device authentication and
+software-update signing still use classical cryptography.
+[Native protocol](crates/mooring-session/README.md#transport) · [NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) · [OpenSSH compatibility](https://www.openssh.org/pq.html)
 
 <details>
 <summary>Internet Links</summary>

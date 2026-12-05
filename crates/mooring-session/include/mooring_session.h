@@ -25,7 +25,7 @@ enum {
     ML_SESSION_STALLED = -11, ML_SESSION_STORAGE = -12,
     /* The other Mac answered, but nothing accepts connections there: Mooring
      * isn't sharing, as while that Mac is locked or asleep. */
-    ML_SESSION_UNAVAILABLE = -13
+    ML_SESSION_UNAVAILABLE = -13, ML_SESSION_POST_QUANTUM = -14
 };
 enum { ML_SESSION_VIDEO = 1, ML_SESSION_INPUT = 2, ML_SESSION_CONTROL = 3, ML_SESSION_TELEMETRY = 4, ML_SESSION_CLIPBOARD = 5, ML_SESSION_CURSOR = 6, ML_SESSION_AUDIO = 7 };
 /* Clipboard representations: UTF-8 plain text, Rich Text Format, PNG. */
@@ -525,11 +525,12 @@ _Static_assert(offsetof(MLPeer, name) == 65, "MLPeer.name layout");
 _Static_assert(offsetof(MLPeer, address) == 321, "MLPeer.address layout");
 
 /* Identity and connection lifecycle. An accepted session is the sharing host;
- * a connected session is the viewer. */
+ * a connected session is the viewer. All native listeners and connectors
+ * require fresh ML-KEM-768 before any pairing or Noise messages. */
 int32_t ml_session_generate_identity(uint8_t private_out[32], uint8_t public_out[32], uint8_t psk_out[32]);
 int32_t ml_session_listen(const char *bind_host, uint16_t port, const uint8_t private_key[32], const uint8_t psk[32], uint64_t *out_listener);
 /* As ml_session_listen, approving Macs from the device list in `directory`
- * (NULL: MOORING_HOME or Application Support). The first record chooses the
+ * (NULL: MOORING_HOME or Application Support). After ML-KEM the next record chooses the
  * handshake: a per-device mode (pair with a one-time code, an approved device,
  * or moving over with the old code), or the old handshake while the old code
  * is still accepted. Approval happens after the viewer proves fresh keys and
@@ -725,8 +726,8 @@ int32_t ml_address_description(const char *address, char *out, size_t capacity);
 int32_t ml_pairing_device(const MLPairingCode *code, MLPairingCode *out);
 /* Connects with a pasted code or saved pairing, proving this Mac's device key
  * and name: a one-time code pairs, a device pairing connects, and an old
- * pairing moves over, or with a sharing Mac from before per-device keys uses
- * the old handshake. mode_out is ML_MODE_*; after PAIR or MIGRATE save
+ * pairing moves over, or authenticates to a PSK-only listener using the old
+ * credential within a fresh hybrid handshake. mode_out is ML_MODE_*; after PAIR or MIGRATE save
  * ml_pairing_device in place of the code.
  * addresses: one to ML_ADDRESSES_MAX, separated by spaces, the preferred
  * first. All are tried at once, 200 ms apart, and each that connects gets the

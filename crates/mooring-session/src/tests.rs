@@ -4,9 +4,10 @@
 use crate::Error;
 use crate::ffi::*;
 use crate::policy::{CLIPBOARD, CONTROL, INPUT, TELEMETRY, VIDEO};
+use crate::post_quantum::{Exchange, Identity};
 use crate::transport::{
-    HANDSHAKE_PAYLOAD, MAX_CONTROL, MAX_INPUT, MAX_RECORD, MAX_VIDEO, Mode, PROLOGUE, builder,
-    deadline, mode_hello, read_record, session, write_exact, write_record,
+    HANDSHAKE_PAYLOAD, MAX_CONTROL, MAX_INPUT, MAX_RECORD, MAX_VIDEO, Mode, deadline, mode_hello,
+    read_record, session, write_exact, write_record,
 };
 use crate::video::tests::{IDR, P_SLICE, PPS, SPS};
 use std::ffi::{CString, c_char};
@@ -593,17 +594,20 @@ fn matching_first_handshake_without_fresh_key_confirmation_never_publishes_sessi
         let status = unsafe { ml_session_accept(id, 1000, &mut value) };
         (status, value)
     });
-    let mut noise = builder()
-        .unwrap()
-        .remote_public_key(&public)
-        .unwrap()
-        .psk(0, &psk)
-        .unwrap()
-        .prologue(PROLOGUE)
-        .unwrap()
-        .build_initiator()
-        .unwrap();
     let raw = TcpStream::connect(("127.0.0.1", ml_session_listener_port(id))).unwrap();
+    let end = deadline(1000).unwrap();
+    let mut noise = Exchange::initiate(&raw, end)
+        .unwrap()
+        .handshake(
+            Mode::Legacy,
+            Identity::Viewer {
+                pinned: &public,
+                device: None,
+            },
+            Some(&psk),
+            &[],
+        )
+        .unwrap();
     let mut record = [0; 1024];
     let count = noise.write_message(HANDSHAKE_PAYLOAD, &mut record).unwrap();
     write_record(&raw, &record[..count], deadline(1000).unwrap()).unwrap();
@@ -1220,17 +1224,19 @@ fn accepted_connections_get_a_bounded_handshake_grace() {
         (status, Owned(handle))
     });
     std::thread::sleep(Duration::from_millis(120)); // past the accept deadline
-    let mut noise = builder()
-        .unwrap()
-        .remote_public_key(&public)
-        .unwrap()
-        .psk(0, &psk)
-        .unwrap()
-        .prologue(PROLOGUE)
-        .unwrap()
-        .build_initiator()
-        .unwrap();
     let end = deadline(2000).unwrap();
+    let mut noise = Exchange::initiate(&raw, end)
+        .unwrap()
+        .handshake(
+            Mode::Legacy,
+            Identity::Viewer {
+                pinned: &public,
+                device: None,
+            },
+            Some(&psk),
+            &[],
+        )
+        .unwrap();
     let (mut record, mut payload) = ([0; 1024], [0; 1024]);
     let count = noise.write_message(HANDSHAKE_PAYLOAD, &mut record).unwrap();
     write_record(&raw, &record[..count], end).unwrap();
@@ -2663,7 +2669,7 @@ fn refused(host: &DeviceHost, code: &MLPairingCode, device: &[u8; 32]) -> Vec<i3
 }
 
 #[test]
-fn old_viewers_keep_the_old_code_until_the_sharing_mac_stops_it() {
+fn hybrid_viewers_keep_the_old_code_until_the_sharing_mac_stops_it() {
     ml_capabilities_set(TEST_CAPABILITIES);
     let host = device_host(true);
     let (status, mut results) = exchange(host.listener.0, || {
@@ -2805,11 +2811,11 @@ fn a_move_over_the_sharing_mac_answered_never_falls_back() {
 }
 
 #[test]
-fn newer_viewers_use_the_old_code_with_sharing_macs_before_device_keys() {
+fn legacy_credentials_work_with_a_post_quantum_psk_only_listener() {
     ml_capabilities_set(TEST_CAPABILITIES);
     crate::transport::TEST_OFFER.with(|value| value.set(5));
     let (private, public, psk) = identity();
-    // Without a device store, a listener stands in for an older build.
+    // The PSK-only ABI also requires the mandatory ML-KEM exchange.
     let listener = bind(&private, &psk);
     let port = ml_session_listener_port(listener.0);
     let (device, _) = device_key();
@@ -2936,6 +2942,52 @@ fn removed_macs_are_refused_and_their_live_session_is_found() {
     assert_eq!(refused(&host, &saved, &device), vec![Error::Auth as i32]);
 }
 
+#[test]
+fn classical_pairing_request_is_rejected_before_using_the_code() {
+    let host = device_host(false);
+    let code = host.one_time_code();
+    let (_, results) = exchange(host.listener.0, || {
+        let socket = TcpStream::connect(("127.0.0.1", host.port())).unwrap();
+        let end = deadline(1000).unwrap();
+        write_record(&socket, &mode_hello(Mode::Pair), end).unwrap();
+        assert_eq!(
+            read_record(&socket, &mut [0; 128], end, &mut 0),
+            Err(Error::Closed)
+        );
+    });
+    assert_eq!(statuses(&results), [Error::PostQuantum as i32]);
+    assert!(host.devices().0.is_empty());
+    paired(&host, &code, &device_key().0, MODE_PAIR);
+}
+
+#[test]
+fn older_host_cannot_trigger_a_classical_retry_with_a_saved_credential() {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (_, public, psk) = identity();
+    let old_code = host_code(&public, &psk, PAIRING_LEGACY);
+    let peer = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        let mut first = [0; 2048];
+        let len = read_record(&socket, &mut first, deadline(2000).unwrap(), &mut 0).unwrap();
+        let suite = b"Mooring native ML-KEM-768 v1\0";
+        assert_eq!(len, suite.len() + 1184);
+        assert!(first.starts_with(suite));
+        drop(socket); // A classical-only host closes on this record.
+        listener
+    });
+    let (status, session, _, used) =
+        connect_via(c"127.0.0.1", port, &old_code, &device_key().0, 1000);
+    assert_eq!(status, Error::PostQuantum as i32);
+    assert!(session.is_none() && used.is_empty());
+    let listener = peer.join().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
 /// Sends a mode record and a per-device first message built for
 /// `prologue_mode`, with `psk` if any, and returns what the host answered
 /// (Closed: nothing) and how its handshake ended.
@@ -2946,27 +2998,21 @@ fn raw_attempt(
     psk: Option<&[u8; 32]>,
     device: &[u8; 32],
 ) -> (i32, Vec<i32>) {
-    use crate::transport::{DEVICE_PATTERN, PAIRING_PATTERN, mode_prologue};
-    let prologue = mode_prologue(prologue_mode);
-    let pattern = if psk.is_some() {
-        PAIRING_PATTERN
-    } else {
-        DEVICE_PATTERN
-    };
-    let mut builder = snow::Builder::new(pattern.parse().unwrap())
-        .local_private_key(device)
-        .unwrap()
-        .remote_public_key(&host.public)
-        .unwrap()
-        .prologue(&prologue)
-        .unwrap();
-    if let Some(psk) = psk {
-        builder = builder.psk(1, psk).unwrap();
-    }
-    let mut noise = builder.build_initiator().unwrap();
     let (answer, results) = exchange(host.listener.0, || {
         let socket = TcpStream::connect(("127.0.0.1", host.port())).unwrap();
         let end = deadline(3000).unwrap();
+        let mut noise = Exchange::initiate(&socket, end)
+            .unwrap()
+            .handshake(
+                prologue_mode,
+                Identity::Viewer {
+                    pinned: &host.public,
+                    device: Some(device),
+                },
+                psk,
+                &[],
+            )
+            .unwrap();
         write_record(&socket, sent, end).unwrap();
         let mut message = [0; 1024];
         let size = noise
@@ -3146,7 +3192,7 @@ fn refused_only_when_every_address_that_answered_refused() {
 }
 
 #[test]
-fn moving_over_falls_back_on_the_address_that_reached_an_older_host() {
+fn legacy_authentication_retries_the_address_of_the_hybrid_psk_only_listener() {
     ml_capabilities_set(TEST_CAPABILITIES);
     crate::transport::TEST_OFFER.with(|value| value.set(5));
     let (private, public, psk) = identity();
@@ -3521,6 +3567,7 @@ fn wrong_pins_and_abandoned_tries_count_until_the_pin_stops() {
     let (_, results) = pin_exchange(host.listener.0, || {
         let socket = TcpStream::connect(("127.0.0.1", host.port())).unwrap();
         let end = Instant::now() + Duration::from_secs(5);
+        let _kem = Exchange::initiate(&socket, end).unwrap();
         write_record(&socket, &mode_hello(Mode::Pin), end).unwrap();
         let mut offer = [0; 128];
         assert_eq!(read_record(&socket, &mut offer, end, &mut 0).unwrap(), 65);

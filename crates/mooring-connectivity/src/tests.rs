@@ -65,21 +65,75 @@ async fn direct_connection_transfers_bounded_data_without_discovery_or_relay() -
 }
 #[tokio::test]
 async fn forced_relay_has_no_ip_transport_and_transfers_real_data() -> Result<()> {
-    let (_, url, _relay) = iroh::test_utils::run_relay_server_with(false)
-        .await
+    use iroh_relay::server::{CertConfig, RelayConfig, Server, ServerConfig, TlsConfig};
+    // Use the fixture certificate with an ML-KEM-capable TLS server. Iroh's
+    // stock test server hard-codes a classical-only ring provider.
+    let (certs, fixture) = iroh_relay::server::testing::self_signed_tls_certs_and_config();
+    let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_protocol_versions(&[&rustls::version::TLS13])
+    .map_err(transport)?
+    .with_no_client_auth()
+    .with_cert_resolver(fixture.cert_resolver);
+    let loopback = (Ipv4Addr::LOCALHOST, 0);
+    let mut relay = RelayConfig::new(loopback);
+    relay.tls = Some(TlsConfig::new(
+        loopback,
+        CertConfig::Manual { server_config: tls },
+    ));
+    let mut config = ServerConfig::default();
+    config.relay = Some(relay);
+    let relay = Server::spawn(config).await.map_err(transport)?;
+    let url = format!("https://{}", relay.https_addr().unwrap())
+        .parse()
         .map_err(transport)?;
     let config = Config {
         mode: ConnectivityMode::RelayOnly,
         relay: Some(url),
         ..Default::default()
     };
-    let server = Arc::new(LinkNode::bind_test(SecretKey::generate(), config.clone()).await?);
-    let client = Arc::new(LinkNode::bind_test(SecretKey::generate(), config).await?);
+    let server =
+        Arc::new(LinkNode::bind_test(SecretKey::generate(), config.clone(), certs.clone()).await?);
+    let client = Arc::new(LinkNode::bind_test(SecretKey::generate(), config, certs).await?);
     assert!(server.address().ip_addrs().next().is_none());
     exchange(server.clone(), client.clone(), ConnectionPath::Relayed).await?;
     client.close().await;
     server.close().await;
     Ok(())
+}
+#[test]
+fn link_tls_refuses_a_classical_only_peer_in_both_roles() {
+    use rustls::{ClientConfig, ClientConnection, RootCertStore, ServerConfig, ServerConnection};
+    let required = crate::node::link_crypto_provider();
+    let mut classical = rustls::crypto::aws_lc_rs::default_provider();
+    classical.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519];
+    let classical = Arc::new(classical);
+    let (_, fixture) = iroh_relay::server::testing::self_signed_tls_certs_and_config();
+    for (client, server) in [(&required, &classical), (&classical, &required)] {
+        let client = ClientConfig::builder_with_provider(client.clone())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_root_certificates(RootCertStore::empty())
+            .with_no_client_auth();
+        let server = ServerConfig::builder_with_provider(server.clone())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_cert_resolver(fixture.cert_resolver.clone());
+        let mut client =
+            ClientConnection::new(Arc::new(client), "localhost".try_into().unwrap()).unwrap();
+        let mut server = ServerConnection::new(Arc::new(server)).unwrap();
+        let mut hello = vec![];
+        client.write_tls(&mut hello).unwrap();
+        server.read_tls(&mut hello.as_slice()).unwrap();
+        assert!(matches!(
+            server.process_new_packets(),
+            Err(rustls::Error::PeerIncompatible(
+                rustls::PeerIncompatible::NoKxGroupsInCommon
+            ))
+        ));
+    }
 }
 #[tokio::test]
 async fn endpoint_identity_is_checked_before_a_stream_is_served() -> Result<()> {

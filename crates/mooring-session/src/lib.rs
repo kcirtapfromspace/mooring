@@ -1,13 +1,9 @@
 //! Experimental authenticated duplex session for the Mooring LAN prototype.
 //!
-//! Noise IK pins the responder identity and proves each viewer's own key, which
-//! the host approves once with a one-time secret (IKpsk1): from a long code, or
-//! from a six-character PIN through SPAKE2 (RustCrypto's `spake2`, MIT OR
-//! Apache-2.0, also unaudited). Hosts that shared
-//! before per-device keys also accept, for a while, the older NKpsk0 handshake
-//! with its long-lived 32-byte pairing secret. `snow` is MIT OR Apache-2.0 and explicitly reports no
-//! formal audit: https://github.com/mcginty/snow. This crate is not an audited
-//! transport. No cryptographic primitives are implemented here.
+//! Every native connection starts with ephemeral ML-KEM-768. Noise mixes
+//! that secret with X25519 and authenticates pinned host and device keys.
+//! A new device also proves a one-time secret from a code or a SPAKE2 PIN.
+//! See the session README for the protocol and authentication limits.
 //!
 //! Rust owns the session protocol: sockets, framing, deadlines, typed wire
 //! formats and their validation, per-role direction and rate policy, the host's
@@ -32,6 +28,7 @@ mod pairing;
 mod peers;
 mod pin;
 mod policy;
+mod post_quantum;
 mod telemetry;
 mod transport;
 mod video;
@@ -55,6 +52,7 @@ pub(crate) enum Error {
     /// The other Mac answered, but nothing accepts connections there:
     /// Mooring isn't sharing, as while that Mac is locked or asleep.
     Unavailable = -13,
+    PostQuantum = -14,
 }
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 

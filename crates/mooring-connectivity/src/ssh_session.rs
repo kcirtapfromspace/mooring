@@ -94,8 +94,9 @@ fn configuration(
     let host = target.rsplit_once('@').map_or(target, |(_, host)| host);
     let executable = shell_word(&path_text(helper)?.replace('%', "%%"));
     Ok(format!(
-        "Host {host}\n  ProxyCommand {executable} local-proxy {address}\n  ControlPath {}\n  ControlMaster no\n  ControlPersist no\n  StrictHostKeyChecking yes\n  BatchMode yes\n  PasswordAuthentication no\n  KbdInteractiveAuthentication no\n  ForwardAgent no\n  ForwardX11 no\n  PermitLocalCommand no\nHost *\n  Include {}\n",
+        "Host {host}\n  ProxyCommand {executable} local-proxy {address}\n  ControlPath {}\n  ControlMaster no\n  ControlPersist no\n  KexAlgorithms {}\n  StrictHostKeyChecking yes\n  BatchMode yes\n  PasswordAuthentication no\n  KbdInteractiveAuthentication no\n  ForwardAgent no\n  ForwardX11 no\n  PermitLocalCommand no\nHost *\n  Include {}\n",
         config_word(socket)?,
+        mooring_core::connection::SSH_KEY_EXCHANGE,
         config_word(user_config)?
     ))
 }
@@ -225,7 +226,8 @@ impl Session {
         let mut child = OwnedProcess::spawn(
             Command::new(program)
                 .args(arguments)
-                .env("MOORING_SSH_CONFIG", &self.config),
+                .env("MOORING_SSH_CONFIG", &self.config)
+                .env("MOORING_SSH_SESSION_CONFIG", &self.config),
         )?;
         loop {
             if let Some(status) = child.0.try_wait().map_err(transport)? {
@@ -315,6 +317,7 @@ mod tests {
         .unwrap();
         assert!(text.starts_with("Host jetson\n"));
         assert!(text.contains("StrictHostKeyChecking yes"));
+        assert!(text.contains("  KexAlgorithms mlkem768x25519-sha256\n"));
         assert!(text.contains("Mooring'\\''s 100%%"));
         assert!(text.contains("Include \"/tmp/user config\""));
         assert!(!text.contains("HostName 127.0.0.1"));

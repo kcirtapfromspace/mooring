@@ -23,11 +23,12 @@ sha2 = { version = "0.10", default-features = false }
 # MIT OR Apache-2.0; curve25519-dalek is already used through snow.
 spake2 = "0.4"
 curve25519-dalek = { version = "4", default-features = false }
+aws-lc-rs = "1.18"
 snow = { version = "0.10", default-features = false, features = ["std", "use-curve25519", "use-chacha20poly1305", "use-blake2", "use-getrandom"] }
 getrandom = "0.4"
 libc = "0.2"
 zeroize = "1"
 
 [dev-dependencies]
-iroh-relay = { version = "=1.4.1", default-features = false, features = ["server", "tls-ring"] }
+iroh-relay = { version = "=1.4.1", default-features = false, features = ["server", "tls-aws-lc-rs"] }
 tokio = { version = "=1.52.1", features = ["rt-multi-thread", "net", "time"] }

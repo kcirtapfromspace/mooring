@@ -124,11 +124,11 @@ fn execute_with_repository(
                 "os":std::env::consts::OS, "architecture":std::env::consts::ARCH,
                 "config_directory":store::path_display(directory),
                 "apple_silicon":cfg!(all(target_os="macos",target_arch="aarch64")),
-                "mac_backend":"native Mooring session between paired Macs; Apple Screen Sharing is no longer used",
+                "mac_backend":"paired Macs require ML-KEM-768 and X25519 for native session keys. Apple Screen Sharing is no longer used",
                 "vnc_viewer":"Mooring's own viewer for VNC servers such as wayvnc or x11vnc on Linux, only through SSH; RSA-AES sign-in whenever offered, and only through SSH to the server's own loopback address, no VNC password (the SSH key signs in) or a VNC password",
                 "inspection":"RFB greeting only; does not measure video latency or bandwidth",
                 "password_storage":"none; a VNC server's password, when it has one, is typed for each sign-in, sent once and never stored or logged",
-                "ssh_tunnel":"connect starts /usr/bin/ssh -W per viewer connection in batch mode with your keys, agent and ~/.ssh/config; listens on 127.0.0.1 only; SSH never prompts for or stores a password",
+                "ssh_tunnel":"connect starts /usr/bin/ssh -W per viewer connection with mandatory mlkem768x25519-sha256 in batch mode with your keys, agent and ~/.ssh/config; listens on 127.0.0.1 only; SSH never prompts for or stores a password",
                 "ssh_available":Path::new(ssh_tunnel::SYSTEM_SSH).is_file(),
                 "desktop_status":"for SSH connections, a fixed read-only script reports whether the remote desktop is locked and its display on (Hyprland, Omarchy lock screen, the X11 desktop's screen saver, logind); Mooring never types a password into a lock screen"
             }))
@@ -415,6 +415,9 @@ fn ssh_options() -> Result<SshOptions, String> {
             return Err(
                 "MOORING_SSH_CONFIG must be the absolute path of an ssh config file.".into(),
             );
+        }
+        if std::env::var_os("MOORING_SSH_SESSION_CONFIG").as_deref() == Some(path.as_os_str()) {
+            options.session_control_path = Some(path.with_file_name("control-%C"));
         }
         options.config_file = Some(path);
     }

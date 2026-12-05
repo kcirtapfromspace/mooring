@@ -2,6 +2,10 @@
 
 Internet Links provides direct or relay connectivity for Mooring.
 Iroh 1.4.1 implements QUIC in Rust.
+Current source builds require the TLS 1.3 group `X25519MLKEM768` between endpoints
+and on HTTPS connections to a relay. Update the helper at both ends and select
+a relay that offers the group. Desktop traffic also runs through the native
+ML-KEM/Noise handshake or through SSH with `mlkem768x25519-sha256`.
 The feature is experimental and included in current source builds.
 The signed public preview 45 does not include it.
 
@@ -142,7 +146,7 @@ The Linux connection form does not yet select a locator.
 `proxy` supplies a byte stream for one SSH process:
 
 ```sh
-ssh -o 'ProxyCommand=/absolute/path/mooring-link proxy --key /private/path/client.key --ticket /private/path/host.ticket --service ssh --relay https://YOUR-RELAY --relay-only' \
+ssh -S none -o KexAlgorithms=mlkem768x25519-sha256 -o 'ProxyCommand=/absolute/path/mooring-link proxy --key /private/path/client.key --ticket /private/path/host.ticket --service ssh --relay https://YOUR-RELAY --relay-only' \
   YOUR_EXISTING_SSH_ALIAS
 ```
 

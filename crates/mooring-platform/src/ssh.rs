@@ -93,6 +93,8 @@ pub struct SshOptions {
     /// An alternate config file, passed as `-F`. Used to test failures with an
     /// isolated configuration; by default ssh reads `~/.ssh/config`.
     pub config_file: Option<PathBuf>,
+    /// Private master started by mooring-link with the same required exchange.
+    pub session_control_path: Option<PathBuf>,
     pub connect_timeout_secs: u32,
 }
 
@@ -101,6 +103,7 @@ impl Default for SshOptions {
         Self {
             program: PathBuf::from(SYSTEM_SSH),
             config_file: None,
+            session_control_path: None,
             connect_timeout_secs: 6,
         }
     }
@@ -112,9 +115,13 @@ impl Default for SshOptions {
 /// lockout is never fed failed passwords), no extra forwards from the config,
 /// no background control master that could outlive the session, and bounded
 /// connect and keep-alive timeouts.
-fn fixed_options(connect_timeout_secs: u32) -> [(&'static str, String); 15] {
+fn fixed_options(connect_timeout_secs: u32) -> [(&'static str, String); 16] {
     [
         ("BatchMode", "yes".into()),
+        (
+            "KexAlgorithms",
+            mooring_core::connection::SSH_KEY_EXCHANGE.into(),
+        ),
         ("PasswordAuthentication", "no".into()),
         ("KbdInteractiveAuthentication", "no".into()),
         (
@@ -143,6 +150,16 @@ fn base_args(options: &SshOptions) -> Vec<OsString> {
         args.push("-F".into());
         args.push(config.clone().into_os_string());
     }
+    // ControlMaster=no still attaches to an existing socket from ~/.ssh/config,
+    // bypassing key exchange. Only the private Internet Links master may be reused.
+    args.push("-S".into());
+    args.push(
+        options
+            .session_control_path
+            .as_deref()
+            .unwrap_or(std::path::Path::new("none"))
+            .into(),
+    );
     for (key, value) in fixed_options(options.connect_timeout_secs) {
         args.push("-o".into());
         args.push(format!("{key}={value}").into());
@@ -169,6 +186,7 @@ pub enum SshFailureKind {
     HostNotFound,
     HostUnreachable,
     SshPortRefused,
+    KeyExchangeUnavailable,
     HostKeyUnknown,
     HostKeyChanged,
     AuthenticationFailed,
@@ -232,6 +250,17 @@ pub fn classify_ssh_output(route: &SshRoute, lines: &[String]) -> Option<SshFail
             K::RemotePortClosed,
             format!(
                 "SSH signed in to {target}, but nothing accepted a connection at {remote} there. Check that the VNC server is running and listening on that address and port."
+            ),
+        )
+    } else if has("no matching key exchange method")
+        || has("unsupported kex algorithm")
+        || has("bad ssh2 kexalgorithms")
+    {
+        (
+            K::KeyExchangeUnavailable,
+            format!(
+                "Mooring requires {} for SSH. Enable it on {target} and use an OpenSSH 9.9 or newer client and server, or compatible implementations.",
+                mooring_core::connection::SSH_KEY_EXCHANGE
             ),
         )
     } else if has("remote host identification has changed") {
@@ -1276,6 +1305,7 @@ mod tests {
             SshOptions {
                 program: script,
                 config_file: None,
+                session_control_path: None,
                 connect_timeout_secs: 5,
             }
         }
@@ -1400,6 +1430,7 @@ mod tests {
         assert_eq!(tail, ["-W", "127.0.0.1:5900", "--", "m1-linux"]);
         for required in [
             "BatchMode=yes",
+            "KexAlgorithms=mlkem768x25519-sha256",
             "PasswordAuthentication=no",
             "KbdInteractiveAuthentication=no",
             "ConnectTimeout=6",
@@ -1414,6 +1445,7 @@ mod tests {
             assert!(position.is_some(), "missing {required}");
             assert_eq!(args[position.unwrap() - 1], "-o");
         }
+        assert!(args.windows(2).any(|pair| pair == ["-S", "none"]));
         // No listening forward and no remote command.
         assert!(
             !args
@@ -1439,6 +1471,14 @@ mod tests {
             classify_ssh_output(&route, &[text.to_string()]).map(|failure| failure.kind)
         };
         use SshFailureKind as K;
+        assert_eq!(
+            kind("no matching key exchange method found. Their offer: curve25519-sha256"),
+            Some(K::KeyExchangeUnavailable)
+        );
+        assert_eq!(
+            kind("Unsupported KEX algorithm mlkem768x25519-sha256"),
+            Some(K::KeyExchangeUnavailable)
+        );
         assert_eq!(
             kind(
                 "ssh: Could not resolve hostname nosuchhost.invalid: nodename nor servname provided, or not known"

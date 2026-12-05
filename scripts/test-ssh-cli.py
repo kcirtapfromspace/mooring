@@ -1,13 +1,15 @@
 """Packaged CLI contract for Linux desktops through SSH, and for addresses
-saved for Apple Screen Sharing before Mooring stopped using it; no network
-or keys.
+saved for Apple Screen Sharing before Mooring stopped using it.
 
 Real /usr/bin/ssh is run with an isolated config whose every host resolves to
 a closed loopback port, so the failure path is exercised without contacting
-anything. The live tunnel check is scripts/test-ssh-tunnel-live.py.
+another computer. The key-exchange check runs an inetd-mode sshd over pipes
+with a temporary host key and stops before user authentication. The live
+tunnel check is scripts/test-ssh-tunnel-live.py.
 """
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -91,6 +93,31 @@ with tempfile.TemporaryDirectory(prefix="mooring-ssh-cli-") as directory:
         assert vnc_elapsed < 5, f"refused vnc-check took {vnc_elapsed:.1f}s"
         bad_env = dict(os.environ, MOORING_SSH_CONFIG="relative/config")
         assert "MOORING_SSH_CONFIG" in run("inspect", linux["id"], env=bad_env, ok=False).stderr
+
+    # Exercise the packaged client's policy against a real sshd over stdio.
+    # The user's config prefers classical KEX in both cases.
+    with tempfile.TemporaryDirectory(prefix="mooring-kex-") as isolated:
+        directory_path = Path(isolated)
+        host_key = directory_path / "host_key"
+        subprocess.run(["/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", host_key],
+                       check=True, timeout=5)
+        server = directory_path / "sshd_config"
+        config = directory_path / "ssh_config"
+        config.write_text(
+            "Host *\n"
+            f"  ProxyCommand /usr/sbin/sshd -i -e -f {shlex.quote(str(server))}\n"
+            "  StrictHostKeyChecking yes\n  UserKnownHostsFile /dev/null\n"
+            "  GlobalKnownHostsFile /dev/null\n  IdentityAgent none\n"
+            "  KexAlgorithms curve25519-sha256\n"
+        )
+        env = dict(os.environ, MOORING_SSH_CONFIG=str(config))
+        for suite, expected in [("curve25519-sha256", "key_exchange_unavailable"),
+                                ("mlkem768x25519-sha256", "host_key_unknown")]:
+            server.write_text(f'HostKey "{host_key}"\nKexAlgorithms {suite}\n'
+                              "UsePAM no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n")
+            result = run("inspect", linux["id"], env=env, ok=False)
+            failure = json.loads(result.stdout)["error"]
+            assert failure["kind"] == expected, (suite, failure)
 
     doctor = json.loads(run("doctor").stdout)
     assert doctor["ssh_available"] is True and "127.0.0.1 only" in doctor["ssh_tunnel"]

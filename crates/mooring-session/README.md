@@ -91,32 +91,42 @@ earlier preference list is imported once.
 
 ## Transport
 
-A per-device connection starts with a 16-byte plain-text record,
-`mooring-mode/2 ` and a mode byte: 1 pairs with a one-time code
-(`Noise_IKpsk1_25519_ChaChaPoly_BLAKE2s`, the secret at position 1), 2 connects
-with an approved key (`Noise_IK_25519_ChaChaPoly_BLAKE2s`), 3 moves a
-long-lived pairing over (IKpsk1 with the old secret), and 4 pairs with a PIN on a
-pairing listener. For mode 4 the sharing Mac answers with its public key and its
-SPAKE2 message, the viewer replies with its own, and IKpsk1 follows with the
-SPAKE2 key as the secret and a SHA-256 of both messages appended to the prologue.
-A sharing listener refuses mode 4, and a pairing listener refuses every other
-mode. The prologue is
-`Mooring direct session v2` followed by the mode byte, so the mode can't change in
-transit. The viewer's first payload is its protocol offer, a NUL and its computer
-name. The sharing Mac refuses an unknown key, or a wrong secret, before it answers.
-It records an approval, or uses up a code, after the viewer's `client-ready/1` and
-before its own `server-ready/1`. It closes without a reason, which the viewer
-reports as an authentication failure. A sharing Mac from before per-device keys
-closes on the mode record, and a viewer holding an old pairing then uses the old
-handshake.
+Every native connection, including PIN pairing, requires a fresh ML-KEM-768
+exchange. This applies to LAN, VPN and Internet Links, and to every retry.
+Update both Macs to a build with this exchange. Existing Keychain credentials
+and device approvals continue to work. An older build closes before pairing
+or desktop data can be sent.
 
-The old handshake is `Noise_NKpsk0_25519_ChaChaPoly_BLAKE2s` with prologue
-`Mooring direct session v1`. Each handshake payload is `mooring-session/3`, which
-names the application message formats; mismatched builds fail the handshake. Both
-peers then confirm fresh transport keys with encrypted `client-ready/1` and
-`server-ready/1` records at directional nonce zero. Session handles are published
-only after confirmation. Application record nonces begin at one, and logical
-message sequences begin at zero.
+The viewer sends one length-prefixed record containing the ASCII label
+`Mooring native ML-KEM-768 v1`, a NUL byte, and a fresh 1184-byte encapsulation
+key. The host returns the 1088-byte ciphertext in one record. Both sides use the
+32-byte ML-KEM secret at Noise PSK position 0. The Noise prologue is
+`SHA256(SHA256(offer || ciphertext) || mode_byte || pin_transcript)`.
+The offer includes the label and NUL. Neither record length prefix is hashed.
+The PIN transcript is empty except in mode 4, where it is the SHA-256 of the
+host's full SPAKE2 offer and the viewer's reply, in that order.
+
+| Mode | Peer authentication | Noise pattern |
+| --- | --- | --- |
+| 0 | Previously issued long-lived secret, while the host accepts it | NKpsk0+psk1 |
+| 1 | One-time code approves a device key | IKpsk0+psk1 |
+| 2 | Pinned host key and approved viewer key | IKpsk0 |
+| 3 | Long-lived secret authorizes migration to a device key | IKpsk0+psk1 |
+| 4 | SPAKE2 with the displayed PIN approves a device key | IKpsk0+psk1 |
+
+All patterns use `25519_ChaChaPoly_BLAKE2s`. Modes 1–4 send the existing
+16-byte mode record after ML-KEM. Mode 0 starts Noise immediately after ML-KEM.
+PSK position 1 carries the separate code, migration secret or SPAKE2 key.
+Application versions are negotiated inside Noise. Each peer confirms the
+resulting hybrid transport keys with an encrypted ready record at directional
+nonce zero. The host commits a pairing after the viewer's confirmation and
+before its own. Application records begin at nonce one.
+
+ML-KEM protects session key establishment against capture now and decryption
+later. Device identities use X25519, PIN authentication uses SPAKE2, and
+release signatures use Sparkle EdDSA and Apple code signing. Mooring's native
+handshake is an application-specific composition with no independent security
+audit or FIPS 140 validation. [NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) · [Noise Protocol Framework](https://noiseprotocol.org/noise.html)
 
 Each TCP record has a two-byte big-endian ciphertext length, bounded to 65535.
 Receivers authenticate before interpreting any application metadata. Application
@@ -174,10 +184,8 @@ opened. See `docs/TELEMETRY.md` and the CLI's `telemetry` and `tune` commands.
 ## Protocol versions and capabilities
 
 Builds speak protocol versions 4–5, and each connection negotiates the highest
-version both sides support. The initiator offers `mooring-session/5`. The
-responder answers with the lower of that and its own highest version. A host
-from before version 5 closes the connection when offered 5, so the initiator
-retries once, offering 4, within the same deadline.
+version both sides support. The initiator offers `maclink-session/5`. The
+responder answers with the lower of that and its own highest version. The legacy-credential entry point can retry an application-version offer within the same deadline. Each attempt starts a new ML-KEM exchange.
 
 Version 5 sessions start with each side's `Hello` control message: capability
 bits in the `ping_id` field, sent automatically by Rust, received at most once.
@@ -260,13 +268,9 @@ outstanding.
 
 ## Dependencies and verification
 
-snow 0.10.0, getrandom 0.4.3, sha2 0.10.9, serde and serde_json are permissively
-licensed; versions and checksums are in the workspace Cargo.lock and notices ship
-with the app. Upstream [snow](https://github.com/mcginty/snow) explicitly states
-that it has not received a formal audit. This session crate and the assembled
-prototype are not audited. Crypto primitives come from snow's selected providers;
-this crate implements framing, validation and lifecycle, not cryptographic
-primitives.
+AWS-LC supplies ML-KEM through `aws-lc-rs`. Snow supplies Noise and its
+X25519, ChaChaPoly and BLAKE2s providers. The workspace lockfile pins the
+versions and checksums. Dependency licenses and notices ship in the app.
 
 Run `cargo test -p mooring-session` for loopback authentication, duplex transfer,
 tamper/replay, framing, direction and rate policy, idle limits, typed wire formats,

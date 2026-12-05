@@ -15,6 +15,13 @@ use tokio::sync::watch;
 
 pub const ALPN: &[u8] = b"mooring/link/1";
 
+/// Both peer QUIC and HTTPS relay connections use this provider.
+pub(crate) fn link_crypto_provider() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
+    let mut crypto = rustls::crypto::aws_lc_rs::default_provider();
+    crypto.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
+    std::sync::Arc::new(crypto)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     pub mode: ConnectivityMode,
@@ -57,6 +64,7 @@ impl Config {
             .keep_alive_interval(Duration::from_secs(5))
             .build();
         let mut builder = Endpoint::builder(presets::Minimal)
+            .crypto_provider(link_crypto_provider())
             .secret_key(key)
             .alpns(vec![ALPN.to_vec()])
             .clear_address_lookup()
@@ -129,10 +137,14 @@ impl LinkNode {
         Ok(Self { endpoint, config })
     }
     #[cfg(test)]
-    pub(crate) async fn bind_test(key: SecretKey, config: Config) -> Result<Self> {
+    pub(crate) async fn bind_test(
+        key: SecretKey,
+        config: Config,
+        certs: Vec<rustls::pki_types::CertificateDer<'static>>,
+    ) -> Result<Self> {
         let endpoint = config
             .builder(key)?
-            .ca_tls_config(iroh_relay::tls::CaTlsConfig::insecure_skip_verify())
+            .ca_tls_config(iroh_relay::tls::CaTlsConfig::custom_roots(certs))
             .bind()
             .await
             .map_err(transport)?;

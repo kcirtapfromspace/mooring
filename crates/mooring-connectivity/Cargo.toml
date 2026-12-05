@@ -5,8 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
 mooring-core = { path = "../mooring-core" }
-iroh = { version = "=1.4.1", default-features = false, features = ["tls-ring"] }
+iroh = { version = "=1.4.1", default-features = false, features = ["tls-aws-lc-rs"] }
 tokio = { version = "=1.52.1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -14,5 +15,5 @@ zeroize = "1"
 libc = "0.2"
 
 [dev-dependencies]
-iroh = { version = "=1.4.1", default-features = false, features = ["tls-ring", "test-utils"] }
-iroh-relay = { version = "=1.4.1", default-features = false, features = ["server", "tls-ring"] }
+iroh = { version = "=1.4.1", default-features = false, features = ["tls-aws-lc-rs", "test-utils"] }
+iroh-relay = { version = "=1.4.1", default-features = false, features = ["server", "tls-aws-lc-rs"] }

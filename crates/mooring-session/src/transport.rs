@@ -22,6 +22,7 @@ use crate::policy::{
     CAPABILITY_VIRTUAL_DISPLAY, CAPABILITY_WAITS, CLIPBOARD, CONTROL, CURSOR, INPUT, PROTOCOL_MAX,
     PROTOCOL_MIN, ReceivePolicy, Role, TELEMETRY, VIDEO,
 };
+use crate::post_quantum::{Exchange, Identity};
 use crate::telemetry::{MAX_TELEMETRY, TelemetryMessage};
 use crate::video::Codec;
 use crate::video::{VideoFrame, VideoPacket};
@@ -37,21 +38,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 use zeroize::{Zeroize, Zeroizing};
 
-pub(crate) const PATTERN: &str = "Noise_NKpsk0_25519_ChaChaPoly_BLAKE2s";
-// The established cryptographic prologues and wire labels stay byte-for-byte
-// compatible with previously paired Macs; they are not product display names.
-pub(crate) const PROLOGUE: &[u8] = b"MacLink direct session v1";
-/// Per-device keys: a returning Mac proves its own static key (IK); a new or
-/// moving Mac also proves a one-time or old pairing secret, mixed into the
-/// first message so a wrong one is refused before the host answers (IKpsk1).
-pub(crate) const DEVICE_PATTERN: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
-pub(crate) const PAIRING_PATTERN: &str = "Noise_IKpsk1_25519_ChaChaPoly_BLAKE2s";
-const PROLOGUE_V2: &[u8] = b"MacLink direct session v2";
-/// Sent in plain text before the first Noise message of a per-device
-/// handshake: this label and the mode, 16 bytes. The mode is also bound into
-/// the prologue, so it can't be changed in transit. A host from before
-/// per-device keys reads it as a malformed first message and closes, and the
-/// viewer falls back to the old handshake.
+// Mode selection follows the mandatory ML-KEM exchange. Noise also binds
+// the mode into its prologue before either side can approve a peer.
 const MODE_LABEL: &[u8; 15] = b"maclink-mode/2 ";
 /// A one-time pairing code, or a PIN, works for this long after it is made.
 pub(crate) const PAIRING_LIFETIME: Duration = Duration::from_secs(600);
@@ -63,7 +51,7 @@ const PIN_HANDSHAKE: Duration = Duration::from_secs(5);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Mode {
-    /// The old long-lived pairing secret alone (NKpsk0).
+    /// The long-lived pairing secret authenticates a viewer without a device key.
     Legacy = 0,
     /// A one-time code, which approves this Mac's device key.
     Pair = 1,
@@ -89,9 +77,6 @@ fn parse_mode_hello(record: &[u8]) -> Option<Mode> {
         [label @ .., 4] if label == MODE_LABEL => Some(Mode::Pin),
         _ => None,
     }
-}
-pub(crate) fn mode_prologue(mode: Mode) -> Vec<u8> {
-    [PROLOGUE_V2, &[mode as u8]].concat()
 }
 fn unix_now() -> u64 {
     std::time::SystemTime::now()
@@ -276,14 +261,20 @@ pub(crate) fn write_record(stream: &TcpStream, data: &[u8], end: Instant) -> Res
     write_exact(stream, data, end)
 }
 
-pub(crate) fn builder<'a>() -> Result<Builder<'a>> {
-    Ok(Builder::new(PATTERN.parse().map_err(|_| Error::Internal)?))
+pub(crate) fn generate_keypair() -> Result<snow::Keypair> {
+    Builder::new(
+        "Noise_IK_25519_ChaChaPoly_BLAKE2s"
+            .parse()
+            .map_err(|_| Error::Internal)?,
+    )
+    .generate_keypair()
+    .map_err(|_| Error::Internal)
 }
 /// Returns the transport keys and the negotiated protocol version. The
 /// initiator offers `offer`; the responder answers with the lower of that and
 /// the highest it speaks, or with exactly `exact` when set (as builds before
 /// protocol 5 did, for tests). A responder that already read the first
-/// message, to tell the old handshake from a per-device one, passes it.
+/// message to distinguish credential types passes it here.
 fn handshake(
     mut noise: HandshakeState,
     stream: &TcpStream,
@@ -397,7 +388,7 @@ fn parse_device_payload(payload: &[u8]) -> Option<(u32, String)> {
     Some((version, name.to_owned()))
 }
 
-/// A per-device handshake (IK or IKpsk1), viewer side: offers `offer` and
+/// A per-device hybrid handshake, viewer side: offers `offer` and
 /// sends this Mac's name. The host's answer may carry details after a NUL:
 /// `check` reads them, and may refuse them, before this Mac confirms, so the
 /// host records nothing for a viewer that turned the answer down. Returns
@@ -1093,8 +1084,7 @@ pub(crate) struct Listener {
     pending: Mutex<Option<TcpStream>>,
     /// Nonzero: accept only this protocol version, as builds before 5 did.
     pub(crate) exact_version: AtomicU32,
-    /// Approved devices. None: only the old handshake, as builds before
-    /// per-device keys; tests use it to stand in for such a host.
+    /// Without a device store the listener accepts only legacy credentials.
     devices: Option<DeviceStore>,
     /// The current one-time code's secret, in memory only, and its expiry.
     pairing: Mutex<Option<(Zeroizing<[u8; 32]>, Instant)>>,
@@ -1221,9 +1211,10 @@ impl Listener {
             *expires = Instant::now();
         }
     }
-    /// The old handshake: allowed while this Mac still accepts its old code.
+    /// Hybrid handshake using the old credential, while the host accepts it.
     fn accept_legacy(
         &self,
+        exchange: &Exchange,
         socket: &TcpStream,
         first: &[u8],
         end: Instant,
@@ -1234,15 +1225,12 @@ impl Listener {
         {
             return Err(Error::Auth);
         }
-        let noise = builder()?
-            .local_private_key(&*self.private)
-            .map_err(|_| Error::Auth)?
-            .psk(0, &self.psk)
-            .map_err(|_| Error::Auth)?
-            .prologue(PROLOGUE)
-            .map_err(|_| Error::Auth)?
-            .build_responder()
-            .map_err(|_| Error::Auth)?;
+        let noise = exchange.handshake(
+            Mode::Legacy,
+            Identity::Host(&self.private),
+            Some(&self.psk),
+            &[],
+        )?;
         let exact = match self.exact_version.load(Ordering::Acquire) {
             0 => None,
             only => Some(only),
@@ -1259,6 +1247,7 @@ impl Listener {
     /// answer: a viewer that finished the handshake was approved.
     fn accept_device(
         &self,
+        exchange: &Exchange,
         socket: &TcpStream,
         mode: Mode,
         end: Instant,
@@ -1278,21 +1267,7 @@ impl Listener {
             Mode::Device => None,
             Mode::Migrate | Mode::Legacy | Mode::Pin => return Err(Error::Auth),
         };
-        let pattern = if psk.is_some() {
-            PAIRING_PATTERN
-        } else {
-            DEVICE_PATTERN
-        };
-        let prologue = mode_prologue(mode);
-        let mut builder = Builder::new(pattern.parse().map_err(|_| Error::Internal)?)
-            .local_private_key(&*self.private)
-            .map_err(|_| Error::Auth)?
-            .prologue(&prologue)
-            .map_err(|_| Error::Auth)?;
-        if let Some(psk) = &psk {
-            builder = builder.psk(1, psk).map_err(|_| Error::Auth)?;
-        }
-        let noise = builder.build_responder().map_err(|_| Error::Auth)?;
+        let noise = exchange.handshake(mode, Identity::Host(&self.private), psk.as_deref(), &[])?;
         let (crypto, version, id) = device_respond(
             noise,
             socket,
@@ -1374,8 +1349,9 @@ impl Listener {
             if self.closed.load(Ordering::Acquire) {
                 return Err(Error::Closed);
             }
-            // The first record is either a per-device mode or the old
-            // handshake's first message.
+            let exchange = Exchange::respond(&socket, end)?;
+            // The next record is a per-device mode or the first Noise
+            // message for a legacy credential.
             let mut first = [0_u8; 1024];
             let size = read_record(&socket, &mut first, end, &mut 0)?;
             let mode = self
@@ -1384,11 +1360,13 @@ impl Listener {
                 .and_then(|_| parse_mode_hello(&first[..size]));
             let (crypto, version, device) = match mode {
                 Some(mode) => {
-                    let (crypto, version, id) = self.accept_device(&socket, mode, end)?;
+                    let (crypto, version, id) =
+                        self.accept_device(&exchange, &socket, mode, end)?;
                     (crypto, version, Some(id))
                 }
                 None => {
-                    let (crypto, version) = self.accept_legacy(&socket, &first[..size], end)?;
+                    let (crypto, version) =
+                        self.accept_legacy(&exchange, &socket, &first[..size], end)?;
                     (crypto, version, None)
                 }
             };
@@ -1418,17 +1396,23 @@ impl Listener {
         let _accepting = direction(&self.accepting)?;
         let (socket, end) = self.incoming(end)?;
         let result = (|| {
+            let exchange = Exchange::respond(&socket, end)?;
             let mut first = [0_u8; 64];
             let size = read_record(&socket, &mut first, end, &mut 0)?;
             if parse_mode_hello(&first[..size]) != Some(Mode::Pin) {
                 return Err(Error::Auth);
             }
-            self.respond_pin(&socket, end.max(Instant::now() + PIN_HANDSHAKE))
+            self.respond_pin(&exchange, &socket, end.max(Instant::now() + PIN_HANDSHAKE))
         })();
         lock(&self.pending)?.take();
         result
     }
-    fn respond_pin(&self, socket: &TcpStream, end: Instant) -> Result<(String, String)> {
+    fn respond_pin(
+        &self,
+        kem: &Exchange,
+        socket: &TcpStream,
+        end: Instant,
+    ) -> Result<(String, String)> {
         let devices = self.devices.as_ref().ok_or(Error::Internal)?;
         // A try counts as it starts, so leaving partway doesn't earn another.
         let (pin, details, serial) = {
@@ -1450,15 +1434,12 @@ impl Listener {
         let mut reply = [0_u8; 64];
         let size = read_record(socket, &mut reply, end, &mut 0)?;
         let psk = pin::finish(exchange, &reply[..size])?;
-        let noise = Builder::new(PAIRING_PATTERN.parse().map_err(|_| Error::Internal)?)
-            .local_private_key(&*self.private)
-            .map_err(|_| Error::Auth)?
-            .prologue(&pin_prologue(&offered, &reply[..size]))
-            .map_err(|_| Error::Auth)?
-            .psk(1, &psk)
-            .map_err(|_| Error::Auth)?
-            .build_responder()
-            .map_err(|_| Error::Auth)?;
+        let noise = kem.handshake(
+            Mode::Pin,
+            Identity::Host(&self.private),
+            Some(&psk),
+            &pin_transcript(&offered, &reply[..size]),
+        )?;
         let now = unix_now();
         let (_, _, approved) = device_respond(
             noise,
@@ -1484,14 +1465,13 @@ impl Listener {
     }
 }
 
-/// Binds the PIN exchange into the handshake: the mode, then a hash of the
-/// sharing Mac's offer (its key and SPAKE2 message) and the viewer's reply.
-fn pin_prologue(offered: &[u8], reply: &[u8]) -> Vec<u8> {
-    let transcript = Sha256::new()
+/// Fixed-size binding for the SPAKE2 offer and reply in PIN mode.
+fn pin_transcript(offered: &[u8], reply: &[u8]) -> [u8; 32] {
+    Sha256::new()
         .chain_update(offered)
         .chain_update(reply)
-        .finalize();
-    [mode_prologue(Mode::Pin).as_slice(), transcript.as_slice()].concat()
+        .finalize()
+        .into()
 }
 
 #[derive(Clone)]
@@ -1695,9 +1675,8 @@ impl Drop for StopRace {
 /// key and name:
 /// - a one-time code approves the device key (pair);
 /// - a device pairing proves it (device);
-/// - an old pairing moves over once (migrate), or, with a sharing Mac from
-///   before per-device keys, which closes on the mode record, uses the old
-///   handshake (legacy).
+/// - an old pairing moves over once, or uses legacy authentication on a PSK-only
+///   listener. Both attempts require fresh ML-KEM.
 ///
 /// `hosts` are the sharing Mac's addresses, the preferred first, at most
 /// eight. All are tried at once (see `race`), and each that connects gets the
@@ -1728,8 +1707,9 @@ pub(crate) fn connect_paired(
     };
     let stop = StopRace(Arc::new(AtomicBool::new(false)));
     let (outcomes, mut pending) = race(hosts, port, end, &stop.0);
-    let (mut refused, mut answered_other, mut unreachable) = (false, None, None);
-    let mut first_reached: Option<SocketAddr> = None;
+    let (mut answered_other, mut unreachable) = (None, None);
+    let mut refused_address: Option<SocketAddr> = None;
+    let mut incompatible = false;
     // A Mac that answered but isn't sharing says more than an address that
     // never answered, so that reason is kept over a later timeout.
     let failed = |previous: Option<Error>, error: Error| match previous {
@@ -1757,7 +1737,6 @@ pub(crate) fn connect_paired(
                 at,
             } => (stream, host, address, at),
         };
-        first_reached.get_or_insert(address);
         let stream = if at.elapsed() > CANDIDATE_FRESH {
             drop(stream);
             let fresh = remaining(end)
@@ -1787,7 +1766,11 @@ pub(crate) fn connect_paired(
             slice,
         ) {
             Ok(session) => return Ok((session, mode, host)),
-            Err((Reached::Unanswered, Error::Auth)) => refused = true,
+            Err((Reached::Unanswered, Error::Auth)) => {
+                // Only this candidate completed ML-KEM and reached authentication.
+                refused_address.get_or_insert(address);
+            }
+            Err((Reached::Unanswered, Error::PostQuantum)) => incompatible = true,
             Err((Reached::Unanswered, error)) => answered_other = Some(error),
             // The host answered: it may have recorded an approval, so no
             // other path is tried.
@@ -1795,18 +1778,18 @@ pub(crate) fn connect_paired(
         }
     }
     drop(stop);
-    let error = match (refused, answered_other, unreachable) {
+    let error = match (refused_address.is_some(), answered_other, unreachable) {
         (true, None, _) => Error::Auth,
-        (_, Some(error), _) | (false, None, Some(error)) => error,
+        (_, Some(error), _) => error,
+        (false, None, _) if incompatible => Error::PostQuantum,
+        (false, None, Some(error)) => error,
         (false, None, None) => Error::Io,
     };
-    match (mode, first_reached, error) {
-        // A host from before per-device keys closes on the mode record. One
-        // that answered is new: no fallback, so a dropped connection can't
-        // turn a move-over into the old handshake.
+    match (mode, refused_address, error) {
+        // A PSK-only listener can still accept a legacy credential. Retry
+        // only an address that answered ML-KEM, using fresh ML-KEM again.
         (Mode::Migrate, Some(address), Error::Auth | Error::Closed | Error::Protocol) => {
-            // Either host refuses the old handshake by closing: an old one for
-            // a wrong code, a new one once the old code stopped.
+            // A wrong or retired credential is refused by closing.
             connect(
                 &address.ip().to_string(),
                 address.port(),
@@ -1847,6 +1830,7 @@ pub(crate) fn connect_pin(
     let stop = StopRace(Arc::new(AtomicBool::new(false)));
     let (outcomes, mut pending) = race(hosts, port, end, &stop.0);
     let (mut declined, mut unreachable) = (false, None);
+    let mut incompatible = false;
     while pending > 0 {
         let Some(outcome) = remaining(end)
             .ok()
@@ -1891,12 +1875,14 @@ pub(crate) fn connect_pin(
             Ok(code) => return Ok((code, host)),
             // No answer in time says nothing about a PIN.
             Err((Reached::Unanswered, Error::Timeout)) => unreachable = Some(Error::Timeout),
+            Err((Reached::Unanswered, Error::PostQuantum)) => incompatible = true,
             Err((Reached::Unanswered, _)) => declined = true,
             Err((Reached::Answered, error)) => return Err(error),
         }
     }
     Err(match (declined, unreachable) {
         (true, _) => Error::Unavailable,
+        (false, _) if incompatible => Error::PostQuantum,
         (false, Some(error)) => error,
         (false, None) => Error::Io,
     })
@@ -1919,6 +1905,7 @@ fn pin_initiate(
     let offer = PROTOCOL_MAX;
     let unanswered = |error| (Reached::Unanswered, error);
     let _ = stream.set_nodelay(true);
+    let kem = Exchange::initiate(stream, slice).map_err(unanswered)?;
     write_record(stream, &mode_hello(Mode::Pin), slice).map_err(unanswered)?;
     let mut offered = [0_u8; 128];
     let size = read_record(stream, &mut offered, slice, &mut 0).map_err(unanswered)?;
@@ -1932,20 +1919,17 @@ fn pin_initiate(
     let (exchange, reply) = pin::start(pin, &host_public, false);
     write_record(stream, &reply, end).map_err(answered)?;
     let psk = pin::finish(exchange, &offered[32..]).map_err(answered)?;
-    let noise = (|| -> Result<HandshakeState> {
-        Builder::new(PAIRING_PATTERN.parse().map_err(|_| Error::Internal)?)
-            .local_private_key(device_private)
-            .map_err(|_| Error::Auth)?
-            .remote_public_key(&host_public)
-            .map_err(|_| Error::Auth)?
-            .prologue(&pin_prologue(offered, &reply))
-            .map_err(|_| Error::Auth)?
-            .psk(1, &psk)
-            .map_err(|_| Error::Auth)?
-            .build_initiator()
-            .map_err(|_| Error::Auth)
-    })()
-    .map_err(answered)?;
+    let noise = kem
+        .handshake(
+            Mode::Pin,
+            Identity::Viewer {
+                pinned: &host_public,
+                device: Some(device_private),
+            },
+            Some(&psk),
+            &pin_transcript(offered, &reply),
+        )
+        .map_err(answered)?;
     // A wrong PIN gave this Mac another key: the sharing Mac can't read the
     // first message and closes, which device_initiate reports as Auth.
     let (_, _, code) = device_initiate(noise, stream, end, offer, name, |details| {
@@ -1978,26 +1962,19 @@ fn connect_mode(
     let offer = TEST_OFFER.with(std::cell::Cell::get);
     #[cfg(not(test))]
     let offer = PROTOCOL_MAX;
-    let prologue = mode_prologue(mode);
-    let noise = (|| -> Result<HandshakeState> {
-        let pattern = if psk.is_some() {
-            PAIRING_PATTERN
-        } else {
-            DEVICE_PATTERN
-        };
-        let mut builder = Builder::new(pattern.parse().map_err(|_| Error::Internal)?)
-            .local_private_key(device_private)
-            .map_err(|_| Error::Auth)?
-            .remote_public_key(public)
-            .map_err(|_| Error::Auth)?
-            .prologue(&prologue)
-            .map_err(|_| Error::Auth)?;
-        if let Some(psk) = psk {
-            builder = builder.psk(1, psk).map_err(|_| Error::Auth)?;
-        }
-        builder.build_initiator().map_err(|_| Error::Auth)
-    })()
-    .map_err(|error| (Reached::Unanswered, error))?;
+    let _ = socket.set_nodelay(true);
+    let kem = Exchange::initiate(&socket, end).map_err(|error| (Reached::Unanswered, error))?;
+    let noise = kem
+        .handshake(
+            mode,
+            Identity::Viewer {
+                pinned: public,
+                device: Some(device_private),
+            },
+            psk,
+            &[],
+        )
+        .map_err(|error| (Reached::Unanswered, error))?;
     write_record(&socket, &mode_hello(mode), end).map_err(|error| match error {
         Error::Closed => (Reached::Unanswered, Error::Auth),
         other => (Reached::Unanswered, other),
@@ -2037,18 +2014,18 @@ pub(crate) fn connect_offering(
                 continue;
             }
         };
-        let noise = (|| -> Result<HandshakeState> {
-            builder()?
-                .remote_public_key(public)
-                .map_err(|_| Error::Auth)?
-                .psk(0, psk)
-                .map_err(|_| Error::Auth)?
-                .prologue(PROLOGUE)
-                .map_err(|_| Error::Auth)?
-                .build_initiator()
-                .map_err(|_| Error::Auth)
-        })()
-        .map_err(|error| (false, error))?;
+        let kem = Exchange::initiate(&socket, end).map_err(|error| (false, error))?;
+        let noise = kem
+            .handshake(
+                Mode::Legacy,
+                Identity::Viewer {
+                    pinned: public,
+                    device: None,
+                },
+                Some(psk),
+                &[],
+            )
+            .map_err(|error| (false, error))?;
         let (crypto, version) = handshake(noise, &socket, true, end, offer, None, None)
             .map_err(|error| (true, error))?;
         return Session::new(socket, crypto, Role::Viewer, version)

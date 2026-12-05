@@ -85,6 +85,9 @@ pub fn validate_host(host: &str) -> Result<String, String> {
     Ok(host.to_ascii_lowercase())
 }
 
+/// The system SSH client must agree on this FIPS 203 hybrid with the server.
+pub const SSH_KEY_EXCHANGE: &str = "mlkem768x25519-sha256";
+
 /// Validate an SSH destination: a `~/.ssh/config` host alias, a hostname or
 /// IP address, optionally prefixed with `user@`. Ports, options, URLs and
 /// spaces are refused; put those in `~/.ssh/config`.
