@@ -1,9 +1,9 @@
 {
   "toolchain": {
     "rust": "1.99.0",
-    "swift": "6.4.2",
-    "xcodeBuild": "27B52",
-    "sdk": "27.2",
+    "swift": "6.4.4",
+    "xcodeBuild": "27C47",
+    "sdk": "27.3",
     "developerDir": "/Applications/Xcode.app/Contents/Developer"
   },
   "platform": {
@@ -46,6 +46,7 @@
       "app/AccessibilityPermission.swift",
       "app/MooringAppearance.swift",
       "app/MooringBrand.swift",
+      "app/MooringEdition.swift",
       "app/MooringPrivacy.swift",
       "app/MooringSettings.swift",
       "app/MooringStatusMenu.swift",
@@ -92,6 +93,16 @@
         "linux",
         "native",
         "shell"
+      ]
+    },
+    "app-store": {
+      "groups": [
+        "contracts",
+        "native"
+      ],
+      "sources": [
+        "app/Mooring.swift",
+        "app/MooringUpdater.swift"
       ]
     },
     "workflows": {

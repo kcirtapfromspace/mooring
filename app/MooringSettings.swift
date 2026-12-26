@@ -26,7 +26,7 @@ struct MooringSettingsState {
     var connectedPeerID: String?
     /// For example "0.3.0 preview 19 (build 24)".
     var version = ""
-    enum Updates: Equatable { case unavailable, available, ready(String) }
+    enum Updates: Equatable { case unavailable, appStore, available, ready(String) }
     var updates = Updates.unavailable
 }
 
@@ -142,9 +142,11 @@ final class MooringSettingsWindow: NSWindowController, NSWindowDelegate {
             legacyRow,
             share
         ])
-        let viewing = section("Viewing another Mac", nil, [
+        let matchedDisplay = MooringEdition.offersMatchedDisplay ? [
             option(matchesScreen, "A remote screen at this Mac’s size, pixel for pixel."),
-            option(extendsBesideCamera, "In full screen, the other Mac’s menu bar moves up beside this Mac’s camera, and its menus leave room for it."),
+            option(extendsBesideCamera, "In full screen, the other Mac’s menu bar moves up beside this Mac’s camera, and its menus leave room for it.")
+        ] : []
+        let viewing = section("Viewing another Mac", nil, matchedDisplay + [
             option(playsSound, "Sound also keeps playing on the sharing Mac."),
             option(lowersDisplayLatency, "Display frames sooner. Motion may show tear lines."),
             option(showsDiagnosticBar, "⌃⌘D toggles the footer. ⌃⌘I opens live stats."),
@@ -221,6 +223,9 @@ final class MooringSettingsWindow: NSWindowController, NSWindowDelegate {
         switch state.updates {
         case .unavailable:
             updateNote.stringValue = "This build doesn't update itself."
+            updateButton.isHidden = true
+        case .appStore:
+            updateNote.stringValue = "The App Store keeps Mooring up to date."
             updateButton.isHidden = true
         case .available:
             updateNote.stringValue = "Updates install while idle."

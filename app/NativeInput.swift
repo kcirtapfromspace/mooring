@@ -331,7 +331,11 @@ final class NativeSystemKeyCapture {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
 
+#if MOORING_STORE
+    static var isPermitted: Bool { CGPreflightPostEventAccess() }
+#else
     static var isPermitted: Bool { AXIsProcessTrusted() }
+#endif
     var isRunning: Bool { tap != nil }
     static func keepsLocal(keyCode: UInt16, modifiers: NativeInputModifiers) -> Bool {
         ml_input_keeps_local(keyCode, modifiers.rawValue) == 1
@@ -424,7 +428,11 @@ final class NativeInputInjector {
     private let source = CGEventSource(stateID: .privateState)
     private var lastDisplayBounds: CGRect?
 
+#if MOORING_STORE
+    static var isTrusted: Bool { CGPreflightPostEventAccess() }
+#else
     static var isTrusted: Bool { AXIsProcessTrusted() && CGPreflightPostEventAccess() }
+#endif
     var isTrusted: Bool { Self.isTrusted }
 
     func apply(_ event: NativeInputEvent, displayBounds: CGRect) throws {
@@ -469,6 +477,7 @@ final class NativeInputInjector {
         }
     }
 
+#if !MOORING_STORE
     /// A trackpad gesture event. macOS has no public constructor, so this sets
     /// the fields AppKit reads from a real one (approved private-event use; the
     /// field numbers are those in WebKit's CoreGraphicsTestSPI.h): the event
@@ -498,6 +507,7 @@ final class NativeInputInjector {
         }
         return gesture
     }
+#endif
 
     private func makeEvent(_ event: NativeInputEvent, displayBounds: CGRect, heldButtons: Set<UInt8>) throws -> CGEvent {
         guard let source else { throw NativeInputError.eventCreationFailed }
@@ -531,7 +541,11 @@ final class NativeInputInjector {
             native?.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: dx)
             native?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         case .magnify, .rotate, .smartMagnify:
+#if MOORING_STORE
+            native = nil // Not announced, so viewers never send them here.
+#else
             native = try Self.gestureEvent(event, source: source, displayBounds: displayBounds)
+#endif
         case .releaseAll: throw NativeInputError.eventCreationFailed
         }
         guard let native else { throw NativeInputError.eventCreationFailed }

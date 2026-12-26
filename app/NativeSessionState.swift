@@ -234,8 +234,12 @@ final class NativeFlowLimit: @unchecked Sendable {
 /// viewer instead of keeping its display on for one.
 enum NativeCapabilities {
     static func local(hevc444: Bool, virtualDisplay: Bool, audio: Bool, updatesItself: Bool = false) -> UInt64 {
-        var capabilities = UInt64(ML_CAPABILITY_CURSOR) | UInt64(ML_CAPABILITY_GESTURES) | UInt64(ML_CAPABILITY_LATENCY)
+        var capabilities = UInt64(ML_CAPABILITY_CURSOR) | UInt64(ML_CAPABILITY_LATENCY)
             | UInt64(ML_CAPABILITY_VERSION) | UInt64(ML_CAPABILITY_PAIRING_REVOCATION) | UInt64(ML_CAPABILITY_MENU_BAR_GAP)
+#if !MOORING_STORE
+        // Injecting a gesture takes private event fields.
+        capabilities |= UInt64(ML_CAPABILITY_GESTURES)
+#endif
         if hevc444 { capabilities |= UInt64(ML_CAPABILITY_HEVC_444) }
         if virtualDisplay { capabilities |= UInt64(ML_CAPABILITY_VIRTUAL_DISPLAY) }
         if audio { capabilities |= UInt64(ML_CAPABILITY_AUDIO) }
@@ -260,7 +264,12 @@ struct NativeVersion: Equatable {
         let info = Bundle.main.infoDictionary ?? [:]
         let build = UInt32(info["CFBundleVersion"] as? String ?? "") ?? 1
         var release: UInt64 = 0
-        if info["SUFeedURL"] != nil, let text = info["MooringReleaseVersion"] as? String, ml_release_pack(text, &release) != ML_SESSION_OK {
+#if MOORING_STORE
+        let isRelease = true
+#else
+        let isRelease = info["SUFeedURL"] != nil
+#endif
+        if isRelease, let text = info["MooringReleaseVersion"] as? String, ml_release_pack(text, &release) != ML_SESSION_OK {
             release = 0
         }
         return NativeVersion(build: max(1, build), release: release)

@@ -1,4 +1,15 @@
 import AppKit
+#if MOORING_STORE
+
+/// The App Store version has no virtual display: macOS offers no public API
+/// for one. Viewers then see this Mac's own display.
+private final class MLVirtualDisplay {
+    static let isAvailable = false
+    let displayID = kCGNullDirectDisplay
+    init?(name: String, pointWidth: UInt32, pointHeight: UInt32, scale: UInt32) { return nil }
+    func resize(toPointWidth: UInt32, pointHeight: UInt32, scale: UInt32) -> Bool { false }
+}
+#endif
 
 /// The display a session shares: normally this Mac's own main display, or, on
 /// the viewer's request, a virtual display of the viewer's size that becomes

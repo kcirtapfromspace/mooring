@@ -53,8 +53,8 @@ def check_toolchain():
 
 
 def compile_test(name):
-    if name == "app":
-        raise ValueError("Use build-app.sh for bundle assembly and signing")
+    if name in {"app", "app-store"}:
+        raise ValueError("Use build-app.sh or appstore.sh for bundle assembly and signing")
     output = ROOT / f"target/mooring-{name}-tests"
     command = ["swiftc", "-O", "-swift-version", "5", "-warnings-as-errors", "-parse-as-library",
                "-sdk", subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip(),

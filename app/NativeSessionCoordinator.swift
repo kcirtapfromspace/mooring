@@ -329,7 +329,8 @@ final class NativeSessionCoordinator {
             })
         }
         // Owner-only local socket; a second running copy leaves it to the first.
-        NativeTelemetryServer.start()
+        // Read by the command-line tool, which only the download includes.
+        if !MooringEdition.isAppStore { NativeTelemetryServer.start() }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.telemetryTick() }
         RunLoop.main.add(timer, forMode: .common); telemetryTimer = timer
         defaults.removeObject(forKey: Self.oldWaitForViewerKey)

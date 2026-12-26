@@ -67,6 +67,7 @@ private final class MacCell: NSTableCellView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
 
+#if !MOORING_STORE
 private final class AddMacController: NSWindowController, NSTextFieldDelegate {
     let nameField: NSTextField = MooringPrivacy.isEnabled ? NSSecureTextField(string: "") : NSTextField(string: "")
     let hostField: NSTextField = MooringPrivacy.isEnabled ? NSSecureTextField(string: "") : NSTextField(string: "")
@@ -185,9 +186,11 @@ private final class AddMacController: NSWindowController, NSTextFieldDelegate {
     }
     @objc private func cancel() { onCancel?() }
 }
+#endif
 
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSMenuItemValidation, NSMenuDelegate {
     private var window: NSWindow!
+#if !MOORING_STORE
     private let cli = CLIClient()
     private lazy var linux: LinuxConnectionWorkflow = {
         let workflow = LinuxConnectionWorkflow(executable: { [unowned self] in try self.cli.executableURL() },
@@ -201,6 +204,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         workflow.onShowConnections = { [weak self] in self?.showConnections() }
         return workflow
     }()
+    private var addController: AddMacController?
+    private var addSheetIsOpen: Bool { addController != nil }
+#else
+    private let addSheetIsOpen = false
+#endif
     private lazy var native = NativeSessionCoordinator()
     private let updater = MooringUpdater()
     private var settingsWindow: MooringSettingsWindow?
@@ -216,7 +224,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
     private var connections: [SavedMac] = []
     private var rows: [ConnectionRow] = []
     private var busy = false
-    private var addController: AddMacController?
     private let countLabel = label("0", size: 11, color: .secondaryLabelColor)
     private let titleLabel = label("Your Macs,\nwithin reach.", size: 34, weight: .semibold)
     private let computerInfo = stack([], spacing: 6)
@@ -289,8 +296,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
 
     func applicationWillTerminate(_ notification: Notification) {
         native.stop()
+#if !MOORING_STORE
         // Release held keys on the remote desktops before the tunnels close.
         linux.stop()
+#endif
     }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
@@ -345,7 +354,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
             statusMenu.addItem(recent)
         }
         statusMenu.addItem(.separator())
-        let available = !busy && addController == nil && window?.attachedSheet == nil
+        let available = !busy && !addSheetIsOpen && window?.attachedSheet == nil
         MooringStatusMenu.addRecentMacs(native.peers, connectedPeerID: native.connectedPeerID,
                                        to: statusMenu, target: self, action: #selector(connectNativePeer(_:)),
                                        enabled: available)
@@ -361,6 +370,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
             stop.target = self; statusMenu.addItem(stop)
         }
         statusMenu.addItem(.separator())
+#if !MOORING_STORE
         // Linux desktops open in Mooring's own viewer, like paired Macs.
         let desktops = connections.filter(\.opensInMooring)
         if !desktops.isEmpty {
@@ -380,13 +390,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
             }
             statusMenu.addItem(.separator())
         }
+#endif
         let openItem = NSMenuItem(title: "Your Macs…", action: #selector(showConnections), keyEquivalent: "o")
         openItem.target = self
         statusMenu.addItem(openItem)
+#if !MOORING_STORE
         let addItem = NSMenuItem(title: "Add Linux Desktop…", action: #selector(addMac), keyEquivalent: "n")
         addItem.target = self
         addItem.isEnabled = available
         statusMenu.addItem(addItem)
+#endif
         statusMenu.addItem(.separator())
         let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
@@ -482,6 +495,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         NSApp.activate(ignoringOtherApps: true)
     }
 
+#if !MOORING_STORE
     @objc private func connectFromMenu(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String,
               let row = rows.firstIndex(where: { $0.id == ConnectionRow.savedID(id) }),
@@ -489,6 +503,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         connect()
     }
+#endif
 
     private func buildMenu() {
         let menu = NSMenu()
@@ -525,9 +540,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         file.submenu!.addItem(withTitle: "Share this Mac…", action: #selector(shareNative), keyEquivalent: "")
         file.submenu!.addItem(.separator())
         file.submenu!.addItem(withTitle: "Your Macs…", action: #selector(showConnections), keyEquivalent: "o")
+#if !MOORING_STORE
         file.submenu!.addItem(withTitle: "Add Mac…", action: #selector(addMac), keyEquivalent: "n")
+#endif
         file.submenu!.addItem(withTitle: "Connect", action: #selector(connect), keyEquivalent: "\r")
+#if !MOORING_STORE
         file.submenu!.addItem(withTitle: "Check", action: #selector(checkConnection), keyEquivalent: "r")
+#endif
         file.submenu!.addItem(.separator())
         file.submenu!.addItem(withTitle: "Remove Saved Mac…", action: #selector(removeMac), keyEquivalent: "")
         file.submenu!.addItem(.separator())
@@ -573,13 +592,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         help.submenu!.addItem(withTitle: "Connecting to a Mac", action: #selector(showConnectionHelp), keyEquivalent: "?")
         menu.addItem(help)
         for submenu in [appMenu, file.submenu!, help.submenu!] {
-            for item in submenu.items where item.action == #selector(showAbout) || item.action == #selector(showSettings)
-                || item.action == #selector(addMac) || item.action == #selector(connect)
-                || item.action == #selector(checkConnection) || item.action == #selector(removeMac)
-                || item.action == #selector(connectNative) || item.action == #selector(shareNative)
-                || item.action == #selector(showNativePIN) || item.action == #selector(showConnections) || item.action == #selector(showConnectionHelp) {
-                item.target = self
-            }
+            var actions = [#selector(showAbout), #selector(showSettings), #selector(connect), #selector(removeMac),
+                           #selector(connectNative), #selector(shareNative), #selector(showNativePIN),
+                           #selector(showConnections), #selector(showConnectionHelp)]
+#if !MOORING_STORE
+            actions += [#selector(addMac), #selector(checkConnection)]
+#endif
+            for item in submenu.items where item.action.map(actions.contains) == true { item.target = self }
         }
         NSApp.mainMenu = menu
     }
@@ -658,7 +677,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
         addButton.imagePosition = .imageLeading
         addButton.target = self
+#if MOORING_STORE
+        addButton.title = "Pair"
+        addButton.action = #selector(connectNative)
+        addButton.toolTip = "Pair another Mac with this one"
+#else
         addButton.action = #selector(addMac)
+#endif
         removeButton.bezelStyle = .rounded
         removeButton.image = NSImage(systemSymbolName: "minus", accessibilityDescription: "Remove saved Mac")
         removeButton.toolTip = "Remove the selected Mac from this list"
@@ -777,12 +802,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         connectButton.keyEquivalent = "\r"
         connectButton.target = self
         connectButton.action = #selector(connect)
+#if MOORING_STORE
+        connectButton.setAccessibilityLabel("Connect to the selected Mac")
+#else
         connectButton.setAccessibilityLabel("Connect to the selected Mac or Linux desktop")
+#endif
         checkButton.bezelStyle = .rounded
         checkButton.controlSize = .large
+#if !MOORING_STORE
         checkButton.target = self
         checkButton.action = #selector(checkConnection)
         checkButton.toolTip = "Check the SSH route, the VNC server and whether the desktop is locked, without signing in"
+#endif
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
@@ -856,7 +887,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         }
         updateSelection()
     }
-    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { !busy && addController == nil }
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { !busy && !addSheetIsOpen }
     func tableViewSelectionDidChange(_ notification: Notification) { updateSelection() }
 
     private func updateSelection() {
@@ -871,20 +902,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
             addressLabel.toolTip = MooringPrivacy.isEnabled ? "There’s no route like home." : peer.addresses.joined(separator: "\n")
             setStatus("Ready", "On \(peer.name), open Mooring → Share this Mac → Start sharing.")
         } else if let mac = selectedMac {
-            connectionKind.stringValue = mac.opensInMooring ? "Linux desktop" : mac.isMac ? "Needs pairing" : "Needs SSH"
-            connectionIcon.image = NSImage(systemSymbolName: mac.opensInMooring ? "display" : "exclamationmark.triangle", accessibilityDescription: nil)
-            connectionIcon.contentTintColor = mac.opensInMooring ? MooringBrand.accent : .systemOrange
-            titleLabel.stringValue = MooringPrivacy.name(mac.name, id: mac.id)
-            titleLabel.toolTip = mac.name
-            addressLabel.stringValue = MooringPrivacy.isEnabled ? MooringPrivacy.demoHostname(id: mac.id) : mac.endpoint
-            addressLabel.toolTip = MooringPrivacy.isEnabled ? "There’s no route like home." : mac.endpoint
-            if mac.opensInMooring {
-                setStatus("Ready", "Opens in Mooring through SSH. You sign in with that computer’s account.")
-            } else if mac.isMac {
-                setStatus("Pair this Mac", "Mooring no longer uses Apple Screen Sharing. On \(mac.name), open Mooring → Share this Mac, then choose Pair a Mac here. You can remove this saved address.")
-            } else {
-                setStatus("Needs SSH", "Mooring’s viewer reaches VNC servers only through SSH. Remove this entry and add it again with an SSH target.")
-            }
+            showSaved(mac)
         } else {
             connectionKind.stringValue = "Within reach"
             connectionIcon.image = MooringBrand.image(size: 64)
@@ -893,7 +911,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
             titleLabel.toolTip = nil
             addressLabel.stringValue = "Connect there. Work here."
             addressLabel.toolTip = nil
+#if MOORING_STORE
+            setStatus("Pair once. Return anytime.", "Install Mooring on your other Mac too. There, open Mooring → Share this Mac and start sharing.")
+#else
             setStatus("Pair once. Return anytime.", "On your other Mac, open Mooring → Share this Mac. Start sharing and copy its code.\n\nFor a Linux desktop, add it with its SSH target.")
+#endif
         }
         computerInfo.arrangedSubviews.forEach { $0.removeFromSuperview() }
         computerInfoScroll.isHidden = selectedRow == nil
@@ -911,12 +933,38 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
                     info.widthAnchor.constraint(equalTo: computerInfo.widthAnchor).isActive = true
                 }
             } else if let mac = selectedMac {
-                let route = mac.ssh.map { "Through SSH \($0.target)\nVNC \(mac.host):\(mac.port) on that host" }
-                    ?? "\(NativeNetworkInfo.describe(mac.host)) · \(mac.host)\nTCP port \(mac.port)"
-                computerInfo.addArrangedSubview(label(route, size: 12, color: .secondaryLabelColor))
+                showRoute(mac)
             }
         }
         updateControls()
+    }
+
+    /// A saved address or Linux desktop; the App Store version lists only
+    /// paired Macs.
+    private func showSaved(_ mac: SavedMac) {
+#if !MOORING_STORE
+        connectionKind.stringValue = mac.opensInMooring ? "Linux desktop" : mac.isMac ? "Needs pairing" : "Needs SSH"
+        connectionIcon.image = NSImage(systemSymbolName: mac.opensInMooring ? "display" : "exclamationmark.triangle", accessibilityDescription: nil)
+        connectionIcon.contentTintColor = mac.opensInMooring ? MooringBrand.accent : .systemOrange
+        titleLabel.stringValue = MooringPrivacy.name(mac.name, id: mac.id)
+        titleLabel.toolTip = mac.name
+        addressLabel.stringValue = MooringPrivacy.isEnabled ? MooringPrivacy.demoHostname(id: mac.id) : mac.endpoint
+        addressLabel.toolTip = MooringPrivacy.isEnabled ? "There’s no route like home." : mac.endpoint
+        if mac.opensInMooring {
+            setStatus("Ready", "Opens in Mooring through SSH. You sign in with that computer’s account.")
+        } else if mac.isMac {
+            setStatus("Pair this Mac", "Mooring no longer uses Apple Screen Sharing. On \(mac.name), open Mooring → Share this Mac, then choose Pair a Mac here. You can remove this saved address.")
+        } else {
+            setStatus("Needs SSH", "Mooring’s viewer reaches VNC servers only through SSH. Remove this entry and add it again with an SSH target.")
+        }
+#endif
+    }
+    private func showRoute(_ mac: SavedMac) {
+#if !MOORING_STORE
+        let route = mac.ssh.map { "Through SSH \($0.target)\nVNC \(mac.host):\(mac.port) on that host" }
+            ?? "\(NativeNetworkInfo.describe(mac.host)) · \(mac.host)\nTCP port \(mac.port)"
+        computerInfo.addArrangedSubview(label(route, size: 12, color: .secondaryLabelColor))
+#endif
     }
 
     private func setStatus(_ title: String, _ detail: String, error: Bool = false, success: Bool = false) {
@@ -951,16 +999,20 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
     }
 
     private func updateControls() {
-        let available = !busy && addController == nil && window?.attachedSheet == nil
+        let available = !busy && !addSheetIsOpen && window?.attachedSheet == nil
         connectButton.isEnabled = available
         connectButton.action = selectedRow == nil ? #selector(connectNative) : #selector(connect)
         connectButton.title = busy ? "Connecting…" : selectedRow == nil ? "Pair a Mac…" : (selectedPeer.map { $0.id == native.connectedPeerID } ?? false) ? "Return" : "Connect"
         connectButton.setAccessibilityLabel(selectedRow == nil ? "Pair a Mac using a Mooring code" : MooringPrivacy.redact("Connect to \(selectedRow?.name ?? "Mac")"))
+#if MOORING_STORE
+        checkButton.isHidden = true
+#else
         checkButton.isHidden = selectedPeer != nil
         checkButton.title = selectedRow == nil ? "Add Linux Desktop…" : "Check"
         checkButton.action = selectedRow == nil ? #selector(addMac) : #selector(checkConnection)
         checkButton.toolTip = selectedRow == nil ? "Add a Linux desktop that you reach with SSH." : "Check the SSH route, the VNC server and the desktop’s lock state without signing in."
         checkButton.isEnabled = available && (selectedRow == nil || selectedMac?.opensInMooring == true)
+#endif
         pairButton.isHidden = selectedRow == nil
         pairButton.isEnabled = available
         shareButton.isEnabled = available
@@ -974,16 +1026,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         if menuItem.action == #selector(showConnections) { return true }
         if menuItem.action == #selector(showSettings) { return true }
         if [#selector(connectNative), #selector(shareNative)].contains(menuItem.action) {
-            return !busy && addController == nil && window.attachedSheet == nil
+            return !busy && !addSheetIsOpen && window.attachedSheet == nil
         }
+#if !MOORING_STORE
         if menuItem.action == #selector(addMac) {
-            return !busy && addController == nil && window.attachedSheet == nil
-        }
-        if [#selector(connect), #selector(removeMac)].contains(menuItem.action) {
-            return !busy && selectedRow != nil && window.attachedSheet == nil
+            return !busy && !addSheetIsOpen && window.attachedSheet == nil
         }
         if menuItem.action == #selector(checkConnection) {
             return !busy && selectedMac != nil && window.attachedSheet == nil
+        }
+#endif
+        if [#selector(connect), #selector(removeMac)].contains(menuItem.action) {
+            return !busy && selectedRow != nil && window.attachedSheet == nil
         }
         return window?.attachedSheet == nil
     }
@@ -991,6 +1045,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
     /// `id` selects a saved connection by its store ID.
     private func reloadConnections(select id: String? = nil, onLoaded: (() -> Void)? = nil) {
         let selection = id.map(ConnectionRow.savedID) ?? selectedRow?.id
+#if MOORING_STORE
+        // Only paired Macs, which the session coordinator already loaded.
+        rebuildRows(select: selection)
+        if initialLoad && rows.isEmpty { showConnections() }
+        initialLoad = false
+        onLoaded?()
+#else
         setBusy(true)
         cli.run(["list"]) { [weak self] result in
             guard let self else { return }
@@ -1017,8 +1078,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
                 }
             }
         }
+#endif
     }
 
+#if !MOORING_STORE
     @objc private func addMac() {
         guard !busy, addController == nil, window.attachedSheet == nil else { return }
         showConnections()
@@ -1072,10 +1135,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         addController = nil
         updateControls()
     }
+#endif
 
     @objc private func removeMac() {
         guard !busy, window.attachedSheet == nil else { return }
         if let peer = selectedPeer { forgetPairing(peer); return }
+#if !MOORING_STORE
         guard let mac = selectedMac else { return }
         let alert = NSAlert()
         alert.messageText = "Remove \(MooringPrivacy.name(mac.name, id: mac.id))?"
@@ -1097,6 +1162,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
             }
         }
         updateControls()
+#endif
     }
 
     private func forgetPairing(_ peer: NativePeer) {
@@ -1124,10 +1190,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
             refreshStatusMenu()
             return
         }
+#if !MOORING_STORE
         guard let mac = selectedMac else { return }
         guard mac.opensInMooring else { explainNotConnectable(mac); return }
         connectThroughSSH(mac)
+#endif
     }
+#if !MOORING_STORE
 
     /// Saved addresses that Mooring can no longer open: offer the way forward.
     private func explainNotConnectable(_ mac: SavedMac) {
@@ -1205,6 +1274,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         }
     }
 
+#endif
+
     @objc private func showSettings() {
         if settingsWindow == nil {
             let controller = MooringSettingsWindow()
@@ -1268,7 +1339,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         let local = NativeVersion.local
         state.version = "\(local.release == 0 ? (Bundle.main.object(forInfoDictionaryKey: "MooringReleaseVersion") as? String ?? "development") : local.name) (build \(local.build))"
         if let ready = updater.readyVersion { state.updates = .ready(updater.readyNativeVersion?.name ?? ready) }
-        else { state.updates = updater.isAvailable ? .available : .unavailable }
+        else { state.updates = updater.isAvailable ? .available : MooringEdition.isAppStore ? .appStore : .unavailable }
         settingsWindow.show(state)
     }
 
@@ -1286,7 +1357,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
             native.refreshPrivacy()
             rebuildRows()
             statusDetail.string = MooringPrivacy.redact(statusDetail.string)
+#if !MOORING_STORE
             if let addController { addController.close(); self.addController = nil }
+#endif
         case .launchesAtLogin:
             do {
                 let status = SMAppService.mainApp.status
@@ -1307,7 +1380,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDat
         showConnections()
         let alert = NSAlert()
         alert.messageText = "Connecting to a Mac"
+#if MOORING_STORE
+        alert.informativeText = "Install Mooring on both Macs. On the Mac you want to use, open Mooring → Share this Mac and start sharing. Then choose Pair a Mac here and type the PIN it shows, or paste its code.\n\nThe Macs need to reach each other: the same network, or a VPN that joins them.\n\nMooring stays in the menu bar when you close this window."
+#else
         alert.informativeText = "Pair: on your other Mac, open Mooring → Share this Mac. Start sharing, copy a code, then paste it into Pair a Mac here.\n\nLinux: run a VNC server such as wayvnc or x11vnc, then add the desktop with its SSH target. If the VNC server has a password, you type it in Mooring each time; it is never saved. A VNC server with no password, listening only on its own loopback address, is signed in with your SSH key.\n\nMooring stays in the menu bar when you close this window."
+#endif
         alert.addButton(withTitle: "Done")
         alert.beginSheetModal(for: window) { [weak self] _ in self?.updateControls() }
         updateControls()

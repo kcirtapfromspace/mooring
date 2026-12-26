@@ -1,4 +1,26 @@
 import AppKit
+#if MOORING_STORE
+/// The App Store updates this version, so nothing here checks, downloads or
+/// installs. It has the shape of the Sparkle updater below.
+final class MooringUpdater {
+    var isIdle: () -> Bool = { true }
+    var onChange: (() -> Void)?
+    var readyVersion: String? { nil }
+    var readyNativeVersion: NativeVersion? { nil }
+    var onViewerStatus: ((NativeUpdateState, NativeVersion?) -> Void)?
+    var willInstall: (() -> Void)?
+    var isAvailable: Bool { false }
+    func start() {}
+    /// After connecting to a Mac with a newer Mooring: the App Store's Updates.
+    func checkForUpdates() {
+        if let url = URL(string: "macappstore://showUpdatesPage") { NSWorkspace.shared.open(url) }
+    }
+    func checkInBackground() {}
+    func checkForViewer() {}
+    func installIfIdle() {}
+    func install() {}
+}
+#else
 import Sparkle
 
 /// Keeps Mooring current from the public release feed. Sparkle checks every
@@ -100,3 +122,4 @@ final class MooringUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverD
     /// Updates install automatically, so Sparkle never needs to remind anyone.
     var supportsGentleScheduledUpdateReminders: Bool { true }
 }
+#endif
