@@ -1,0 +1,21 @@
+{
+  "bundle_id": "dev.mooring.Mooring",
+  "version": "1.0.0",
+  "price_usd": "4.99",
+  "name": "Mooring: Remote Desktop",
+  "subtitle": "See and control your other Mac",
+  "keywords": "screen sharing,remote control,mac to mac,viewer,keyboard,mouse,lan,encrypted,second mac,headless",
+  "promotional_text": "Pair your Macs once with a PIN, then see and use one from the other. Direct, encrypted, and with no account.",
+  "description": "See and use another Mac from the one in front of you. Mooring shows its screen in a window or full screen, and your keyboard and mouse work there as if you were sitting at it.\n\nALL YOU NEED\n• The other Mac's screen, in full color\n• Your own keyboard, mouse or trackpad to control it\n• Its sound, played on your Mac\n• Copy on one Mac, paste on the other\n• Command-Tab and other shortcuts can go to the other Mac\n\nPAIR ONCE\nShow a PIN on one Mac and type it on the other. There is no account to make, and the two Macs remember each other. Connect again with one click.\n\nYOU DECIDE WHO CONNECTS\n• Sharing is off until you turn it on\n• Only Macs you paired can connect\n• Stop sharing at any time from the menu bar\n• Remove a Mac, and it can no longer connect\n• Choose view only by leaving Accessibility off\n\nPRIVATE\nThe two Macs connect directly to each other, and everything between them is encrypted. Nothing passes through a server of ours. No account, no ads, no tracking.\n\nWHAT YOU NEED\n• Two Macs with Apple silicon and macOS 14 or later, with Mooring on both\n• Both on the same network, or joined by a VPN. Mooring does not include a VPN or a relay service\n• The other Mac switched on, signed in and unlocked\n\nmacOS asks for your permission before Mooring can show a screen (Screen Recording) or control a Mac (Accessibility).\n\nOne purchase, no subscription.",
+  "support_url": "https://apps.nereusdata.io/mac/mooring/support/",
+  "privacy_url": "https://apps.nereusdata.io/mac/mooring/privacy-policy/",
+  "copyright": "© 2026 Nereus Data",
+  "categories": [
+    "UTILITIES",
+    "PRODUCTIVITY"
+  ],
+  "not_sold_in": [
+    "FRA"
+  ],
+  "review_notes": "No account is needed. Mooring connects two Macs, so a full test needs two Apple silicon Macs on the same network, each with Mooring installed.\n\nWHAT IT DOES\nA remote desktop for the person's own Macs. The \"sharing Mac\" shows its screen; the \"viewing Mac\" displays it and sends keyboard and mouse input.\n\nHOW TO TRY IT\nOn the sharing Mac:\n1. Open Mooring. In the Mooring menu bar item choose \"Show Pairing PIN...\".\nOn the viewing Mac:\n2. Open Mooring, click \"Pair a Mac...\", choose the other Mac, type the PIN and click \"Pair\".\nOn the sharing Mac:\n3. Click \"Share this Mac...\", then \"Start sharing\". Allow Screen Recording when macOS asks, reopen Mooring if macOS asks for that, and click \"Start sharing\" again.\n4. To allow control, click \"Allow control...\" and turn on Mooring under Privacy & Security > Accessibility. Without this the session is view only.\nOn the viewing Mac:\n5. Select the sharing Mac and click \"Connect\".\n\nIf the other Mac is not listed in step 2, choose \"Enter an address...\" and type its IP address.\n\nWHY IT ASKS FOR PERMISSIONS\n- Screen Recording: ScreenCaptureKit captures the display that the person chose to share.\n- Accessibility: input from the paired viewing Mac is posted with CGEvent, using CGRequestPostEventAccess. Remote control is the purpose of the app and is described in its listing. Mooring does not use the Accessibility API to read or change other apps.\n- On the viewing Mac this permission is optional. It lets shortcuts such as Command-Tab go to the remote Mac while its window is in front.\n- Local Network: to find and reach the other Mac.\n- Incoming and outgoing network connections (sandbox): one Mac accepts the connection and the other makes it.\n\nTHE PERSON IS IN CONTROL\nSharing is off until started. Only paired Macs can connect. A menu bar item is shown while Mooring runs, and \"Stop Sharing This Mac\" there ends access at once. Nothing is recorded, and no data goes to a server.\n\nENCRYPTION\nConnections use published standard algorithms (Noise protocol, X25519, ML-KEM-768, ChaCha20-Poly1305) from open source libraries included in the app."
+}

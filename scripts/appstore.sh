@@ -6,6 +6,9 @@
 #                                        and signed ad hoc, to try on this Mac
 #   scripts/appstore.sh package PROFILE  dist/app-store/Mooring.pkg from that
 #                                        app, signed for App Store Connect
+#   scripts/appstore.sh pictures REMOTE  build/app-store/listing/pictures, the
+#                                        page's pictures; REMOTE is an image to
+#                                        show as the other Mac's screen
 #
 # PROFILE is a Mac App Store provisioning profile for the bundle ID. Packaging
 # needs the "Apple Distribution" and "3rd Party Mac Developer Installer"
@@ -84,7 +87,7 @@ write_plist() {
     set_key MooringReleaseVersion -string "$version"
     [[ -z "${BUILD:-}" ]] || set_key CFBundleVersion -string "$BUILD"
     set_key LSApplicationCategoryType -string public.app-category.utilities
-    set_key NSHumanReadableCopyright -string "Copyright © 2026 Patrick Deutsch. MIT License."
+    set_key NSHumanReadableCopyright -string "Copyright © 2026 Nereus Data. Open source under the MIT License."
     set_key CFBundleSupportedPlatforms -json '["MacOSX"]'
     set_key DTPlatformName -string macosx
     set_key DTPlatformVersion -string "$sdk_version"
@@ -139,8 +142,31 @@ package() {
     printf 'Built %s\n' "$out/Mooring.pkg"
 }
 
+# Run after build: the same sources and library, with the picture tool in
+# place of the app's own start.
+pictures() {
+    local remote="$1" work swift_target sources=() source
+    [[ -f "$remote" ]] || { echo "No picture at $remote" >&2; exit 1; }
+    export DEVELOPER_DIR="$(python3 scripts/native-targets.py setting developerDir)"
+    swift_target="$(python3 scripts/native-targets.py setting swiftTarget)"
+    work="$(mktemp -d)"
+    # shellcheck disable=SC2064
+    trap "rm -rf '$work'" EXIT
+    { sed 's/^@main$//' app/Mooring.swift; cat scripts/listing-pictures.swift; } > "$work/Mooring.swift"
+    while IFS= read -r source; do
+        [[ "$source" == app/Mooring.swift ]] || sources+=("$source")
+    done < <(python3 scripts/native-targets.py sources app-store)
+    swiftc -Onone -swift-version 5 -parse-as-library -D MOORING_STORE -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target "$swift_target" \
+        -import-objc-header crates/mooring-session/include/mooring_session.h \
+        -L "target/app-store/$(python3 scripts/native-targets.py setting rustTarget)/release" -lmooring_session \
+        "${sources[@]}" "$work/Mooring.swift" -o "$work/listing-pictures"
+    MOORING_HOME="$work/home" MOORING_DEFAULTS_SUITE="dev.mooring.listing-pictures" \
+        "$work/listing-pictures" "$remote" build/app-store/listing/pictures
+}
+
 case "${1:-}" in
     build) build ;;
+    pictures) pictures "${2:?usage: scripts/appstore.sh pictures REMOTE.png}" ;;
     package) package "${2:?usage: scripts/appstore.sh package PROFILE}" ;;
-    *) echo 'usage: scripts/appstore.sh build | package PROFILE' >&2; exit 2 ;;
+    *) echo 'usage: scripts/appstore.sh build | package PROFILE | pictures REMOTE.png' >&2; exit 2 ;;
 esac

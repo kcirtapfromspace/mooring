@@ -36,7 +36,7 @@ final class NativeShareWindow: NSWindowController, NSWindowDelegate {
         let diagnostics = NSButton(title: "Save diagnostics…", target: self, action: #selector(saveDiagnostics))
         toggle.target = self; toggle.action = #selector(toggleSharing); toggle.keyEquivalent = "\r"
         copy.target = self; copy.action = #selector(copyCode); copy.isEnabled = false
-        copy.toolTip = "A long code for pairing over a VPN, or with Macs on preview 43 or earlier."
+        copy.toolTip = "A long code for pairing over a VPN" + (MooringEdition.isAppStore ? "." : ", or with Macs on preview 43 or earlier.")
         showPIN.target = self; showPIN.action = #selector(showPairingPIN)
         showPIN.toolTip = "Show a 6-character PIN to type on your other Mac. Works whether or not this Mac is sharing."
         control.target = self; control.action = #selector(enableControl)
@@ -251,7 +251,7 @@ final class NativePairWindow: NSWindowController, NSWindowDelegate, NSTextFieldD
         codeForm.isHidden = true
         modeSwitch.isBordered = false; modeSwitch.target = self; modeSwitch.action = #selector(switchMode)
         modeSwitch.contentTintColor = .linkColor
-        modeSwitch.toolTip = "For pairing over a VPN, or with a Mac on preview 43 or earlier."
+        modeSwitch.toolTip = "For pairing over a VPN" + (MooringEdition.isAppStore ? "." : ", or with a Mac on preview 43 or earlier.")
         connect.target = self; connect.action = #selector(pair); connect.keyEquivalent = "\r"
         MooringAppearance.primary(connect)
         cancel.target = self; cancel.action = #selector(cancelPairing)
