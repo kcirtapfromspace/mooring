@@ -7,7 +7,7 @@
 | Bundle ID | `dev.maclink.launcher` | `dev.mooring.Mooring` |
 | View and share between Macs, sound, clipboard | Yes | Yes |
 | Linux desktops, SSH, command-line tool | Yes | No |
-| Internet Links | Source builds only | No |
+| Internet Links | Yes, experimental | No |
 | Display matched to the viewing Mac | Yes | No, it needs a private macOS API |
 | Trackpad gestures on the sharing Mac | Yes | No, they need private event fields |
 | Updates | Sparkle | App Store |
