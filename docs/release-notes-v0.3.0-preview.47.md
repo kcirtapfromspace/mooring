@@ -1,6 +1,8 @@
 # Mooring 0.3.0 preview 47
 
-Build 52 requires hybrid post-quantum key exchange by default. **Upgrade both Macs before connecting.** Older Mooring builds cannot connect to build 52. Saved device pairings work again once both Macs are updated.
+Preview 47 (build 54) requires hybrid post-quantum key exchange by default. **Upgrade both Macs before connecting.** Preview 45 and older cannot connect to preview 47. Saved device pairings work again once both Macs are updated.
+
+Installed copies update themselves while idle, so for a few hours one Mac can be on preview 47 while the other is still on preview 45. If a connection is refused, choose **Check for Updates…** on both Macs.
 
 ## Connection requirements
 
@@ -12,10 +14,12 @@ ML-KEM-768 implements the NIST FIPS 203 key-encapsulation standard. This change 
 
 ## Also included since preview 45
 
-This build includes the experimental direct and relay Internet Links, concurrent SSH video and control channels on Linux, and X11 desktop support first described in preview 46. [Preview 46 changes](release-notes-v0.3.0-preview.46.md)
+This build includes the experimental direct and relay Internet Links, concurrent SSH video and control channels on Linux, and X11 desktop support first described in preview 46. Preview 46 itself was never published. [Preview 46 changes](release-notes-v0.3.0-preview.46.md)
+
+The source also contains the Mac App Store edition of Mooring. It is a separate app with its own settings and pairings, and it changes nothing in this download. [App Store edition](APP-STORE.md)
 
 ## Validation
 
 The local release checks passed on Apple silicon, including 373 Rust tests, native application tests, packaging, and SSH compatibility checks.
 
-A Mac Studio with an M1 Ultra hosted generated 1080p video for an M5 Max viewer. The Macs paired with a PIN, opened a LAN session, reconnected with the saved device credential, and opened a direct QUIC session over the same network. Across the three sessions the viewer hardware-decoded all 72 H.264 frames and completed 72 control round trips. Full desktop capture and an off-network relay were outside this hardware test.
+With build 52, which has the same connection code, a Mac Studio with an M1 Ultra hosted generated 1080p video for an M5 Max viewer. The Macs paired with a PIN, opened a LAN session, reconnected with the saved device credential, and opened a direct QUIC session over the same network. Across the three sessions the viewer hardware-decoded all 72 H.264 frames and completed 72 control round trips. Full desktop capture and an off-network relay were outside this hardware test.

@@ -2,17 +2,16 @@
 
 Internet Links provides direct or relay connectivity for Mooring.
 Iroh 1.4.1 implements QUIC in Rust.
-Current source builds require the TLS 1.3 group `X25519MLKEM768` between endpoints
+Preview 47 and later require the TLS 1.3 group `X25519MLKEM768` between endpoints
 and on HTTPS connections to a relay. Update the helper at both ends and select
 a relay that offers the group. Desktop traffic also runs through the native
 ML-KEM/Noise handshake or through SSH with `mlkem768x25519-sha256`.
-The feature is experimental and included in current source builds.
-The signed public preview 45 does not include it.
+The feature is experimental and included in preview 47 and later.
 
 ## Before you start
 
 Use an Apple silicon Mac with macOS 14 or later.
-Use current source builds on both Macs for native Internet sessions.
+Use preview 47 or later on both Macs for native Internet sessions.
 Keep an existing pairing between those Macs.
 Use an operator-selected HTTPS Iroh relay when direct UDP is unavailable.
 Mooring does not operate a hosted relay.

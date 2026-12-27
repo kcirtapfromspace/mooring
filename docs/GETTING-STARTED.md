@@ -6,7 +6,7 @@ You do not need a Mooring account.
 
 ## Check compatibility
 
-| Computer | Current download: preview 45 |
+| Computer | Current download: preview 47 |
 | --- | --- |
 | Viewing Mac | Apple silicon, macOS 14 or later |
 | Sharing Mac | Apple silicon, macOS 14 or later; install the same preview |
@@ -15,18 +15,19 @@ You do not need a Mooring account.
 Mac-to-Mac sessions include shared clipboard, sound, and trackpad gestures.
 These features are not available for Linux desktops.
 Large screen updates on Linux can be slow.
-Ubuntu/X11, Jetson, and built-in Internet Links require a current source build.
-They are not in preview 45.
+Linux desktops need OpenSSH 9.9 or later on the Linux computer.
+Ubuntu/X11, Jetson, and built-in Internet Links are experimental.
 
 ## Install on your Mac
 
-1. [Download the preview 45 ZIP](https://github.com/kcirtapfromspace/mooring/releases/download/v0.3.0-preview.45/Mooring-v0.3.0-preview.45-macos-arm64.zip).
+1. [Download the preview 47 ZIP](https://github.com/kcirtapfromspace/mooring/releases/download/v0.3.0-preview.47/Mooring-v0.3.0-preview.47-macos-arm64.zip).
 2. Open the ZIP to extract `Mooring.app`.
 3. Quit an existing Mooring installation before replacing it.
 4. Move `Mooring.app` to Applications.
 5. Open Mooring from Applications.
 
 For Mac-to-Mac use, install the same preview on both Macs.
+Preview 47 cannot connect to preview 45 or older.
 An existing installation can use **Check for Updates…** in the Mooring menu.
 
 ## Connect two Macs

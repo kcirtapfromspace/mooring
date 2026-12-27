@@ -49,7 +49,7 @@ product work. See [the usage and architecture guide](INTERNET-CONNECTIVITY.md).
 
 The delivery candidate is preview 46, build 51.
 Source builds include the Internet menu and helper by default.
-The signed public download remains preview 45 until notarization is complete.
+Preview 46 was not published; preview 47 is the first signed download with Internet Links.
 
 The preceding live demonstration displayed the Jetson's graphical desktop in Mooring at 1800×1135.
 Direct IP transport was disabled.

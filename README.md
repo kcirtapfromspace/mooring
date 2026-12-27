@@ -14,19 +14,19 @@ Control another Mac or Linux desktop from your Mac. Free and open source. Apple 
 
 | Feature | Availability |
 | --- | --- |
-| Paired Mac control, clipboard, sound, and gestures | Signed preview 45 |
-| Matched display and camera-notch support | Signed preview 45 |
-| Omarchy/Hyprland through SSH and wayvnc | Signed preview 45; experimental |
-| Ubuntu/X11 and Jetson through x11vnc | Source build 51 |
-| Rust/Iroh Internet Links: direct QUIC or HTTPS relay | Source build 51; experimental |
-| Owned SSH session for concurrent Linux channels | Source build 51; advanced workflow |
-| Required hybrid post-quantum key exchange | [Source build 52](docs/release-notes-v0.3.0-preview.47.md) |
+| Paired Mac control, clipboard, sound, and gestures | Signed preview 47 |
+| Matched display and camera-notch support | Signed preview 47 |
+| Omarchy/Hyprland through SSH and wayvnc | Signed preview 47; experimental |
+| Ubuntu/X11 and Jetson through x11vnc | Signed preview 47 |
+| Rust/Iroh Internet Links: direct QUIC or HTTPS relay | Signed preview 47; experimental |
+| Owned SSH session for concurrent Linux channels | Signed preview 47; advanced workflow |
+| Required hybrid post-quantum key exchange | [Signed preview 47](docs/release-notes-v0.3.0-preview.47.md) |
 
-The signed download remains preview 45. The next Mac release awaits signing and notarization.
+The signed download is preview 47. It cannot connect to preview 45 or older, so update both Macs.
 
 ## Post-quantum connections
 
-Current source builds require a hybrid ML-KEM-768 and X25519 key exchange for
+Preview 47 and later require a hybrid ML-KEM-768 and X25519 key exchange for
 desktop connections. Install the updated build on both Macs, including Macs
 already paired. Saved pairings work after the upgrade. Pairing, reconnects,
 and Internet Links enforce the same requirement.
